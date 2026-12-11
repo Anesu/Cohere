@@ -16,12 +16,13 @@
         android:background="@drawable/widget_bg"
         android:contentDescription="@string/shortcut_dictate_short"
         android:padding="10dp"
-        android:src="@drawable/ic_flow_mic" />
+        android:src="@drawable/ic_flow_mic"
+        android:tint="#D9A756" />
 
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
+        android:layout_marginStart="13dp"
         android:layout_weight="1"
         android:orientation="vertical">
 
@@ -29,8 +30,9 @@
             android:id="@+id/widget_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:fontFamily="serif"
             android:text="Cohere Flow"
-            android:textColor="#F8FAFC"
+            android:textColor="#F3EDE2"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -38,9 +40,9 @@
             android:id="@+id/widget_subtitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Tap mic to dictate • Transcribe 2"
-            android:textColor="#94A3B8"
-            android:textSize="12sp" />
+            android:text="Transcribe 2 · Tap to speak"
+            android:textColor="#A89F8F"
+            android:textSize="11sp" />
     </LinearLayout>
 
     <ImageButton
@@ -50,5 +52,6 @@
         android:background="@android:color/transparent"
         android:contentDescription="@string/shortcut_overlay_short"
         android:padding="8dp"
-        android:src="@drawable/ic_flow_bubble" />
+        android:src="@drawable/ic_flow_bubble"
+        android:tint="#EDC984" />
 </LinearLayout>

@@ -1,6 +1,7 @@
 package com.cohere.flow.ui.screens
 
 import android.media.MediaPlayer
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,13 +24,12 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,12 +42,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cohere.flow.asr.WordTimestampAligner
 import com.cohere.flow.data.DictationEntryEntity
 import com.cohere.flow.ui.FlowViewModel
+import com.cohere.flow.ui.components.ChevronFriezeDivider
+import com.cohere.flow.ui.components.StoneCard
 import com.cohere.flow.ui.theme.FlowColors
+import com.cohere.flow.ui.theme.GoldenSpace
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -64,9 +67,7 @@ fun HistoryScreen(viewModel: FlowViewModel) {
     val mediaPlayer = remember { MediaPlayer() }
 
     DisposableEffect(Unit) {
-        onDispose {
-            runCatching { mediaPlayer.release() }
-        }
+        onDispose { runCatching { mediaPlayer.release() } }
     }
 
     fun playAudioAt(entry: DictationEntryEntity, seekMs: Int = 0) {
@@ -84,17 +85,15 @@ fun HistoryScreen(viewModel: FlowViewModel) {
     }
 
     fun stopAudio() {
-        runCatching {
-            if (mediaPlayer.isPlaying) mediaPlayer.stop()
-        }
+        runCatching { if (mediaPlayer.isPlaying) mediaPlayer.stop() }
         playingEntryId = null
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = GoldenSpace.lg, vertical = GoldenSpace.md),
+        verticalArrangement = Arrangement.spacedBy(GoldenSpace.md)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -102,45 +101,51 @@ fun HistoryScreen(viewModel: FlowViewModel) {
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "History & Voice Notes",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
+                text = "History",
+                style = MaterialTheme.typography.headlineMedium,
+                color = FlowColors.TextPrimary
             )
             if (entries.isNotEmpty()) {
-                TextButton(onClick = { viewModel.clearHistory() }) { Text("Clear All") }
+                TextButton(onClick = { viewModel.clearHistory() }) {
+                    Text("Clear", color = FlowColors.TextSecondary)
+                }
             }
         }
 
         OutlinedTextField(
             value = query,
             onValueChange = { viewModel.setSearchQuery(it) },
-            leadingIcon = { Icon(Icons.Rounded.Search, null) },
-            placeholder = { Text("Search transcripts & voice notes...") },
+            leadingIcon = { Icon(Icons.Rounded.Search, null, tint = FlowColors.SoapstoneGold) },
+            placeholder = { Text("Search...", color = FlowColors.TextMuted) },
             singleLine = true,
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(GoldenSpace.lg),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = FlowColors.SoapstoneGold,
+                unfocusedBorderColor = FlowColors.BorderSubtle
+            ),
             modifier = Modifier.fillMaxWidth()
         )
 
         if (entries.isEmpty()) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = FlowColors.SurfaceCard),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Text("No dictations yet", fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Everything you dictate or share from WhatsApp/Voice Recorder is stored privately on-device with clickable word timestamps and SRT export.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = FlowColors.TextSecondary
-                    )
-                }
+            StoneCard(modifier = Modifier.fillMaxWidth()) {
+                ChevronFriezeDivider()
+                Spacer(Modifier.height(GoldenSpace.md))
+                Text(
+                    text = "Silent stone.",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = FlowColors.SunlitOchre
+                )
+                Spacer(Modifier.height(GoldenSpace.xs))
+                Text(
+                    text = "Dictations & shared voice notes appear here.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FlowColors.TextSecondary
+                )
             }
         } else {
-            val fmt = remember { SimpleDateFormat("MMM d • h:mm a", Locale.US) }
+            val fmt = remember { SimpleDateFormat("MMM d · h:mm a", Locale.US) }
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(GoldenSpace.sm),
                 modifier = Modifier.weight(1f)
             ) {
                 items(entries, key = { it.id }) { entry ->
@@ -149,62 +154,63 @@ fun HistoryScreen(viewModel: FlowViewModel) {
                     val hasAudio = entry.audioFilePath?.let { File(it).exists() } == true
                     val timestamps = remember(entry.wordTimestampsJson) { entry.parsedWordTimestamps() }
 
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = FlowColors.SurfaceCard),
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { expandedId = if (isExpanded) null else entry.id }
+                    StoneCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        highlighted = isExpanded,
+                        accentBorder = FlowColors.BorderGold,
+                        onClick = { expandedId = if (isExpanded) null else entry.id }
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "${fmt.format(Date(entry.timestampMs))}  •  ${entry.targetAppLabel ?: "Dictation"}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = FlowColors.EmeraldPrimary
-                                )
-                                Text(
-                                    text = "${entry.wordCount}w • ${entry.latencyMs}ms",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = FlowColors.TextSecondary
-                                )
-                            }
-
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
-                                text = entry.finalText,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = FlowColors.TextPrimary
+                                text = entry.targetAppLabel ?: "Flow",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = FlowColors.SoapstoneGold
                             )
+                            Text(
+                                text = "${fmt.format(Date(entry.timestampMs))} · ${entry.latencyMs}ms",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = FlowColors.TextMuted
+                            )
+                        }
 
-                            if (isExpanded) {
+                        Spacer(Modifier.height(GoldenSpace.xs))
+
+                        Text(
+                            text = entry.finalText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = FlowColors.TextPrimary,
+                            maxLines = if (isExpanded) Int.MAX_VALUE else 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        // Progressive disclosure on card tap: word timestamps, raw diff, audio & export icons
+                        AnimatedVisibility(visible = isExpanded) {
+                            Column(
+                                modifier = Modifier.padding(top = GoldenSpace.md),
+                                verticalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
+                            ) {
                                 if (entry.rawTranscript != entry.finalText) {
                                     Text(
-                                        text = "Raw ASR: ${entry.rawTranscript}",
+                                        text = entry.rawTranscript,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = FlowColors.TextSecondary
                                     )
                                 }
 
-                                // Interactive clickable Word Timestamps! Tap any word to jump audio playback!
                                 if (timestamps.isNotEmpty()) {
-                                    Text(
-                                        text = "Word Timestamps (tap any word to jump audio):",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = FlowColors.SkyWhisper
-                                    )
                                     FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
-                                        timestamps.take(60).forEach { wt ->
+                                        timestamps.take(50).forEach { wt ->
                                             Text(
-                                                text = "${wt.word} (${"%.1f".format(wt.startSec)}s)",
+                                                text = wt.word,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = FlowColors.TextPrimary,
+                                                color = FlowColors.SunlitOchre,
                                                 modifier = Modifier
                                                     .clip(RoundedCornerShape(8.dp))
                                                     .background(FlowColors.SurfaceElevated)
@@ -219,31 +225,30 @@ fun HistoryScreen(viewModel: FlowViewModel) {
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    if (hasAudio) {
-                                        OutlinedButton(onClick = { if (isPlaying) stopAudio() else playAudioAt(entry, 0) }) {
-                                            Icon(
-                                                imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Text(if (isPlaying) " Stop" else " Play")
+                                    Row {
+                                        if (hasAudio) {
+                                            IconButton(onClick = { if (isPlaying) stopAudio() else playAudioAt(entry, 0) }) {
+                                                Icon(
+                                                    imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                                    contentDescription = "Play",
+                                                    tint = FlowColors.SoapstoneGold
+                                                )
+                                            }
+                                        }
+                                        IconButton(onClick = { viewModel.copyText(entry.finalText) }) {
+                                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", tint = FlowColors.TextPrimary, modifier = Modifier.size(18.dp))
+                                        }
+                                        if (timestamps.isNotEmpty()) {
+                                            IconButton(onClick = { viewModel.copyText(WordTimestampAligner.toSrt(timestamps)) }) {
+                                                Icon(Icons.Rounded.Subtitles, contentDescription = "Copy SRT", tint = FlowColors.ZambeziMist, modifier = Modifier.size(18.dp))
+                                            }
                                         }
                                     }
-                                    OutlinedButton(onClick = { viewModel.copyText(entry.finalText) }) {
-                                        Icon(Icons.Rounded.ContentCopy, null, Modifier.size(16.dp))
-                                        Text(" Copy")
-                                    }
-                                    if (timestamps.isNotEmpty()) {
-                                        OutlinedButton(onClick = {
-                                            viewModel.copyText(WordTimestampAligner.toSrt(timestamps))
-                                        }) { Text("SRT") }
-                                    }
-                                    Spacer(Modifier.weight(1f))
                                     IconButton(onClick = { viewModel.deleteHistoryEntry(entry) }) {
-                                        Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = FlowColors.TextSecondary)
+                                        Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = FlowColors.TextMuted, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }

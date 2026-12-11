@@ -4,10 +4,25 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Stylized Cohere Flow soundwave bars -->
-    <path android:fillColor="#34D399" android:pathData="M34,46h6v16h-6z" />
-    <path android:fillColor="#6EE7B7" android:pathData="M44,36h6v36h-6z" />
-    <path android:fillColor="#A7F3D0" android:pathData="M54,28h6v52h-6z" />
-    <path android:fillColor="#6EE7B7" android:pathData="M64,38h6v32h-6z" />
-    <path android:fillColor="#34D399" android:pathData="M74,47h6v14h-6z" />
+    <!-- Golden Ratio Mbira acoustic wave pillars -->
+    <path android:fillColor="#A67532" android:pathData="M31,48h5v16h-5z" />
+    <path android:fillColor="#D9A756" android:pathData="M41,38h5v26h-5z" />
+    <path android:fillColor="#EDC984" android:pathData="M51.5,28h5v36h-5z" />
+    <path android:fillColor="#D9A756" android:pathData="M62,38h5v26h-5z" />
+    <path android:fillColor="#A67532" android:pathData="M72,48h5v16h-5z" />
+    <!-- Great Enclosure double-chevron stone frieze plinth -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#D9A756"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M30,74 L38,68 L46,74 L54,68 L62,74 L70,68 L78,74" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#D15B38"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M36,79 L45,74 L54,79 L63,74 L72,79" />
 </vector>

@@ -72,36 +72,51 @@ class MainActivity : ComponentActivity() {
                 Scaffold(
                     containerColor = FlowColors.BgObsidian,
                     bottomBar = {
-                        NavigationBar(containerColor = FlowColors.SurfaceCard) {
+                        val navColors = androidx.compose.material3.NavigationBarItemDefaults.colors(
+                            selectedIconColor = FlowColors.SunlitOchre,
+                            selectedTextColor = FlowColors.SunlitOchre,
+                            indicatorColor = FlowColors.SurfacePlinth,
+                            unselectedIconColor = FlowColors.TextMuted,
+                            unselectedTextColor = FlowColors.TextMuted
+                        )
+                        NavigationBar(
+                            containerColor = FlowColors.SurfaceCard,
+                            tonalElevation = androidx.compose.ui.unit.Dp.Hairline
+                        ) {
                             NavigationBarItem(
                                 selected = selectedTab == 0,
                                 onClick = { selectedTab = 0 },
                                 icon = { Icon(Icons.Rounded.GraphicEq, contentDescription = "Studio") },
-                                label = { Text("Studio") }
+                                label = { Text("Studio") },
+                                colors = navColors
                             )
                             NavigationBarItem(
                                 selected = selectedTab == 1,
                                 onClick = { selectedTab = 1 },
                                 icon = { Icon(Icons.Rounded.Memory, contentDescription = "Models") },
-                                label = { Text("Models") }
+                                label = { Text("Models") },
+                                colors = navColors
                             )
                             NavigationBarItem(
                                 selected = selectedTab == 2,
                                 onClick = { selectedTab = 2 },
                                 icon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = "Flow") },
-                                label = { Text("Flow") }
+                                label = { Text("Flow") },
+                                colors = navColors
                             )
                             NavigationBarItem(
                                 selected = selectedTab == 3,
                                 onClick = { selectedTab = 3 },
                                 icon = { Icon(Icons.Rounded.History, contentDescription = "History") },
-                                label = { Text("History") }
+                                label = { Text("History") },
+                                colors = navColors
                             )
                             NavigationBarItem(
                                 selected = selectedTab == 4,
                                 onClick = { selectedTab = 4 },
-                                icon = { Icon(Icons.Rounded.Smartphone, contentDescription = "S26 Ultra") },
-                                label = { Text("S26 Ultra") }
+                                icon = { Icon(Icons.Rounded.Smartphone, contentDescription = "S26") },
+                                label = { Text("S26") },
+                                colors = navColors
                             )
                         }
                     }

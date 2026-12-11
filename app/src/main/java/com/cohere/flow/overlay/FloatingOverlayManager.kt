@@ -97,17 +97,17 @@ class FloatingOverlayManager(
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+            setPadding(dp(13f), dp(6f), dp(13f), dp(6f))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#EE0F172A"))
-                cornerRadius = dp(18f).toFloat()
-                setStroke(dp(1f), Color.parseColor("#4434D399"))
+                setColor(Color.parseColor("#F2191713"))
+                cornerRadius = dp(21f).toFloat()
+                setStroke(dp(1f), Color.parseColor("#88D9A756"))
             }
             visibility = View.GONE
         }
 
         val preview = TextView(context).apply {
-            setTextColor(Color.parseColor("#E2E8F0"))
+            setTextColor(Color.parseColor("#F3EDE2"))
             textSize = 12f
             maxLines = 1
             maxWidth = dp(165f)
@@ -115,19 +115,19 @@ class FloatingOverlayManager(
         }
         previewLabel = preview
 
-        val undo = makeChipButton("Undo", "#F59E0B") {
+        val undo = makeChipButton("Undo", "#D15B38") {
             coordinator.undoLastInsertion()
             hideActionBar()
         }
-        val copy = makeChipButton("Copy", "#34D399") {
+        val copy = makeChipButton("Copy", "#D9A756") {
             if (lastCompletedText.isNotBlank()) coordinator.copyToClipboard(lastCompletedText)
             hideActionBar()
         }
-        val cmd = makeChipButton("Cmd", "#A78BFA") {
+        val cmd = makeChipButton("✦", "#B38CD9") {
             hideActionBar()
             coordinator.startDictation(commandMode = true)
         }
-        val close = makeChipButton("✕", "#94A3B8") {
+        val close = makeChipButton("✕", "#A89F8F") {
             coordinator.dismissCompleted()
             hideActionBar()
         }
@@ -385,38 +385,38 @@ class FloatingOverlayManager(
                 (session as? FlowSessionState.Transcribing)?.isCommandMode == true
 
             val accent = when {
-                isCommand -> Color.parseColor("#A78BFA") // Violet for Command Mode
-                session is FlowSessionState.Recording -> Color.parseColor("#34D399") // Cohere Emerald
-                session is FlowSessionState.Transcribing -> Color.parseColor("#38BDF8") // Sky blue processing
-                else -> Color.parseColor("#10B981")
+                isCommand -> Color.parseColor("#B38CD9") // Sacred Mbira violet
+                session is FlowSessionState.Recording -> Color.parseColor("#D9A756") // Soapstone Gold
+                session is FlowSessionState.Transcribing -> Color.parseColor("#7CA7B8") // Zambezi mist
+                else -> Color.parseColor("#D9A756")
             }
 
             bgPaint.shader = LinearGradient(
                 0f, 0f, w, h,
-                Color.parseColor("#F00D1117"),
-                Color.parseColor("#F0182235"),
+                Color.parseColor("#F51B1814"),
+                Color.parseColor("#F50E0D0B"),
                 Shader.TileMode.CLAMP
             )
             canvas.drawRoundRect(rect, radius, radius, bgPaint)
 
-            borderPaint.color = accent
+            borderPaint.color = if (session is FlowSessionState.Idle) Color.parseColor("#88D9A756") else accent
             canvas.drawRoundRect(rect, radius, radius, borderPaint)
 
             when (session) {
                 is FlowSessionState.Recording -> {
-                    // Pulsing recording dot on left
+                    // Terracotta / Violet recording pulse dot
                     val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = if (isCommand) Color.parseColor("#C084FC") else Color.parseColor("#FB7185")
+                        color = if (isCommand) Color.parseColor("#B38CD9") else Color.parseColor("#D15B38")
                     }
-                    canvas.drawCircle(h * 0.44f, h / 2f, h * 0.15f, dotPaint)
+                    canvas.drawCircle(h * 0.44f, h / 2f, h * 0.14f, dotPaint)
 
-                    // Live 16-bar audio waveform
+                    // Live 16-bar golden Mbira waveform
                     val waveStartX = h * 0.78f
                     val waveEndX = w - h * 1.15f
                     val barCount = bars.size
                     val step = max(6f, (waveEndX - waveStartX) / barCount)
                     barPaint.color = accent
-                    barPaint.strokeWidth = max(4f, step * 0.55f)
+                    barPaint.strokeWidth = max(4f, step * 0.52f)
                     for (i in 0 until barCount) {
                         val amp = bars[i].coerceIn(0.12f, 1.0f)
                         val barHalfH = (h * 0.34f) * amp
@@ -427,27 +427,27 @@ class FloatingOverlayManager(
                     // Elapsed timer on right
                     val secs = elapsedMs / 1000
                     val timerText = String.format("%d:%02d", secs / 60, secs % 60)
-                    badgePaint.color = Color.parseColor("#E2E8F0")
+                    badgePaint.color = Color.parseColor("#F3EDE2")
                     canvas.drawText(timerText, w - h * 1.02f, h * 0.58f, badgePaint)
                 }
                 is FlowSessionState.Transcribing -> {
-                    textPaint.textSize = h * 0.30f
-                    textPaint.color = Color.parseColor("#E2E8F0")
-                    val label = if (isCommand) "Editing..." else "Cohere $modelShortTag..."
+                    textPaint.textSize = h * 0.29f
+                    textPaint.color = Color.parseColor("#F3EDE2")
+                    val label = if (isCommand) "Editing..." else "Cohere $modelShortTag"
                     val tw = textPaint.measureText(label)
                     canvas.drawText(label, (w - tw) / 2f, h * 0.60f, textPaint)
                 }
                 else -> {
-                    // Idle iconic 5-bar Cohere emerald waveform emblem
-                    val barHeights = floatArrayOf(0.24f, 0.44f, 0.62f, 0.44f, 0.24f)
+                    // Idle iconic Golden Ratio 5-tine Mbira wave emblem
+                    val barHeights = floatArrayOf(0.24f, 0.42f, 0.66f, 0.42f, 0.24f)
                     val cx = w / 2f
                     val cy = h / 2f
-                    val spacing = w * 0.12f
-                    barPaint.strokeWidth = w * 0.068f
-                    barPaint.color = if (isWhisper) Color.parseColor("#38BDF8") else accent
+                    val spacing = w * 0.115f
+                    barPaint.strokeWidth = w * 0.064f
+                    barPaint.color = if (isWhisper) Color.parseColor("#7CA7B8") else accent
                     for (i in barHeights.indices) {
                         val x = cx + (i - 2) * spacing
-                        val half = h * barHeights[i] * 0.42f
+                        val half = h * barHeights[i] * 0.40f
                         canvas.drawLine(x, cy - half, x, cy + half, barPaint)
                     }
                 }

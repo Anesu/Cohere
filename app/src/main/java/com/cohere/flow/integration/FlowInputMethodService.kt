@@ -80,8 +80,8 @@ class FlowInputMethodService : InputMethodService() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#0B0F17"))
-            setPadding(dp(16f), dp(14f), dp(16f), dp(18f))
+            setBackgroundColor(Color.parseColor("#11100E"))
+            setPadding(dp(16f), dp(13f), dp(16f), dp(21f))
         }
 
         // Top mode & utility strip
@@ -90,7 +90,7 @@ class FlowInputMethodService : InputMethodService() {
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        val modeChip = makePillButton("Clean", "#1E293B", "#34D399") {
+        val modeChip = makePillButton("Clean", "#24201A", "#D9A756") {
             scope.launch {
                 app.preferences.update { s ->
                     val next = if (s.transcriptMode == TranscriptMode.CLEAN) TranscriptMode.VERBATIM else TranscriptMode.CLEAN
@@ -100,14 +100,14 @@ class FlowInputMethodService : InputMethodService() {
         }
         modeChipView = modeChip
 
-        val whisperChip = makePillButton("Whisper", "#1E293B", "#94A3B8") {
+        val whisperChip = makePillButton("Whisper", "#24201A", "#A89F8F") {
             scope.launch {
                 app.preferences.update { s -> s.copy(whisperMode = !s.whisperMode) }
             }
         }
         whisperChipView = whisperChip
 
-        val commandChip = makePillButton("✦ Command", "#2E1065", "#C4B5FD") {
+        val commandChip = makePillButton("✦ Cmd", "#2A1F33", "#B38CD9") {
             app.coordinator.toggleDictation(commandMode = true)
         }
 
@@ -115,7 +115,7 @@ class FlowInputMethodService : InputMethodService() {
             layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
         }
 
-        val switchKbBtn = makePillButton("⌨ Switch", "#1E293B", "#E2E8F0") {
+        val switchKbBtn = makePillButton("⌨", "#24201A", "#F3EDE2") {
             switchBackToPreviousKeyboard()
         }
 
@@ -129,53 +129,53 @@ class FlowInputMethodService : InputMethodService() {
 
         // Status subtitle
         val status = TextView(this).apply {
-            text = "Tap to dictate • Cohere Transcribe 2"
-            setTextColor(Color.parseColor("#94A3B8"))
-            textSize = 13f
+            text = "Cohere Flow"
+            setTextColor(Color.parseColor("#A89F8F"))
+            textSize = 12f
             gravity = Gravity.CENTER
-            setPadding(0, dp(14f), 0, dp(10f))
+            setPadding(0, dp(13f), 0, dp(10f))
         }
         statusTextView = status
 
-        // Center controls: Undo | Big Mic Orb | Backspace & Enter
+        // Center controls: Undo | Big Gold Mic Orb | Backspace & Enter
         val centerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
 
-        val undoBtn = makeCircleButton("↶", "#1E293B", "#F59E0B", 52f) {
+        val undoBtn = makeCircleButton("↶", "#24201A", "#D15B38", 52f) {
             undoLastCommit()
         }
 
         val micBtn = TextView(this).apply {
             text = "●  SPEAK"
-            setTextColor(Color.parseColor("#042F2E"))
-            textSize = 16f
+            setTextColor(Color.parseColor("#1F1606"))
+            textSize = 15f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#34D399"))
+                setColor(Color.parseColor("#D9A756"))
                 cornerRadius = dp(34f).toFloat()
             }
-            layoutParams = LinearLayout.LayoutParams(dp(172f), dp(64f))
+            layoutParams = LinearLayout.LayoutParams(dp(168f), dp(60f))
             setOnClickListener {
                 app.coordinator.toggleDictation(commandMode = false)
             }
         }
         micButtonView = micBtn
 
-        val backspaceBtn = makeCircleButton("⌫", "#1E293B", "#E2E8F0", 52f) {
+        val backspaceBtn = makeCircleButton("⌫", "#24201A", "#F3EDE2", 52f) {
             currentInputConnection?.deleteSurroundingText(1, 0)
         }
 
-        val enterBtn = makeCircleButton("↵", "#1E293B", "#34D399", 52f) {
+        val enterBtn = makeCircleButton("↵", "#24201A", "#D9A756", 52f) {
             sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
         }
 
         centerRow.addView(undoBtn)
-        centerRow.addView(marginSpacer(14f))
+        centerRow.addView(marginSpacer(13f))
         centerRow.addView(micBtn)
-        centerRow.addView(marginSpacer(14f))
+        centerRow.addView(marginSpacer(13f))
         centerRow.addView(backspaceBtn)
         centerRow.addView(marginSpacer(8f))
         centerRow.addView(enterBtn)
@@ -195,34 +195,34 @@ class FlowInputMethodService : InputMethodService() {
                 val bg = micButtonView?.background as? GradientDrawable
                 when (st) {
                     is FlowSessionState.Recording -> {
-                        statusTextView?.text = if (st.isCommandMode) "Listening for voice edit command..." else "Listening... tap again to insert"
+                        statusTextView?.text = if (st.isCommandMode) "Command Mode" else "Listening..."
                         micButtonView?.text = "■  STOP"
-                        micButtonView?.setTextColor(Color.WHITE)
-                        bg?.setColor(Color.parseColor(if (st.isCommandMode) "#8B5CF6" else "#EF4444"))
+                        micButtonView?.setTextColor(Color.parseColor("#F3EDE2"))
+                        bg?.setColor(Color.parseColor(if (st.isCommandMode) "#8E5EC2" else "#D15B38"))
                     }
                     is FlowSessionState.Transcribing -> {
-                        statusTextView?.text = st.statusText
-                        micButtonView?.text = "TRANSCRIBING..."
-                        micButtonView?.setTextColor(Color.WHITE)
-                        bg?.setColor(Color.parseColor("#0284C7"))
+                        statusTextView?.text = "Transcribing..."
+                        micButtonView?.text = "···"
+                        micButtonView?.setTextColor(Color.parseColor("#F3EDE2"))
+                        bg?.setColor(Color.parseColor("#547B8C"))
                     }
                     is FlowSessionState.Completed -> {
-                        statusTextView?.text = "Inserted (${st.latencyMs}ms • ${"%.1f".format(st.rtfx)}x)"
+                        statusTextView?.text = "${st.latencyMs}ms · ${"%.1f".format(st.rtfx)}×"
                         micButtonView?.text = "●  SPEAK"
-                        micButtonView?.setTextColor(Color.parseColor("#042F2E"))
-                        bg?.setColor(Color.parseColor("#34D399"))
+                        micButtonView?.setTextColor(Color.parseColor("#1F1606"))
+                        bg?.setColor(Color.parseColor("#D9A756"))
                     }
                     is FlowSessionState.Error -> {
                         statusTextView?.text = st.message
                         micButtonView?.text = "●  SPEAK"
-                        micButtonView?.setTextColor(Color.parseColor("#042F2E"))
-                        bg?.setColor(Color.parseColor("#34D399"))
+                        micButtonView?.setTextColor(Color.parseColor("#1F1606"))
+                        bg?.setColor(Color.parseColor("#D9A756"))
                     }
                     FlowSessionState.Idle -> {
-                        statusTextView?.text = "Tap to dictate • Cohere Transcribe 2"
+                        statusTextView?.text = "Cohere Flow"
                         micButtonView?.text = "●  SPEAK"
-                        micButtonView?.setTextColor(Color.parseColor("#042F2E"))
-                        bg?.setColor(Color.parseColor("#34D399"))
+                        micButtonView?.setTextColor(Color.parseColor("#1F1606"))
+                        bg?.setColor(Color.parseColor("#D9A756"))
                     }
                 }
             }
@@ -231,7 +231,7 @@ class FlowInputMethodService : InputMethodService() {
             app.preferences.settingsFlow.collect { s ->
                 modeChipView?.text = if (s.transcriptMode == TranscriptMode.CLEAN) "Clean" else "Verbatim"
                 whisperChipView?.setTextColor(
-                    Color.parseColor(if (s.whisperMode) "#38BDF8" else "#94A3B8")
+                    Color.parseColor(if (s.whisperMode) "#7CA7B8" else "#A89F8F")
                 )
             }
         }

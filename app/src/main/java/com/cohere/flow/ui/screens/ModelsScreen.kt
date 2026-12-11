@@ -1,7 +1,10 @@
 package com.cohere.flow.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,296 +12,524 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cohere.flow.asr.CohereModelVariant
 import com.cohere.flow.asr.CohereOnnxEngine
 import com.cohere.flow.asr.ExecutionBackend
 import com.cohere.flow.asr.InferenceProvider
+import com.cohere.flow.asr.ModelFamily
+import com.cohere.flow.asr.ModelPrecision
 import com.cohere.flow.ui.FlowViewModel
+import com.cohere.flow.ui.components.ChevronFriezeDivider
+import com.cohere.flow.ui.components.CompactToggleRow
+import com.cohere.flow.ui.components.DisclosureSection
+import com.cohere.flow.ui.components.StoneCard
+import com.cohere.flow.ui.components.StoneDotMeter
 import com.cohere.flow.ui.theme.FlowColors
+import com.cohere.flow.ui.theme.GoldenSpace
 
 @Composable
 fun ModelsScreen(viewModel: FlowViewModel) {
+    val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
     val installed by viewModel.installedModels.collectAsState()
     val downloads by viewModel.downloads.collectAsState()
     val engineState by viewModel.engineState.collectAsState()
 
+    val hwInfo = remember { viewModel.readHardwareInfo(context) }
+    var selectedFamily by remember(settings.selectedModel) { mutableStateOf(settings.selectedModel.family) }
+    var selectedPrecision by remember(settings.selectedModel) { mutableStateOf(settings.selectedModel.precision) }
+
+    val focusedVariant = remember(selectedFamily, selectedPrecision) {
+        CohereModelVariant.entries.first { it.family == selectedFamily && it.precision == selectedPrecision }
+    }
+    val isInstalled = focusedVariant in installed
+    val isSelectedActive = settings.selectedModel == focusedVariant
+    val dl = downloads[focusedVariant]
     val usedMb = viewModel.totalModelStorageBytes() / (1024 * 1024)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = GoldenSpace.lg, vertical = GoldenSpace.md),
+        verticalArrangement = Arrangement.spacedBy(GoldenSpace.lg)
     ) {
-        Text(
-            text = "Cohere Transcribe 2 Models",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = "Open-weight Apache 2.0 ONNX models running 100% locally on your S26 Ultra • ${usedMb} MB stored",
-            style = MaterialTheme.typography.bodySmall,
-            color = FlowColors.TextSecondary
-        )
-
-        // Inference Provider Selector
+        // Minimal Header
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            InferenceProvider.entries.forEach { provider ->
-                FilterChip(
-                    selected = settings.inferenceProvider == provider,
-                    onClick = { viewModel.updateSettings { it.copy(inferenceProvider = provider) } },
-                    label = {
+            Text(
+                text = "Models",
+                style = MaterialTheme.typography.headlineMedium,
+                color = FlowColors.TextPrimary
+            )
+            Text(
+                text = "${usedMb} MB · ${"%.0f".format(hwInfo.totalRamGb)} GB RAM",
+                style = MaterialTheme.typography.labelMedium,
+                color = FlowColors.TextSecondary
+            )
+        }
+
+        // Visual 2-Monolith Family Selector (Dot-Meters replace paragraphs!)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(GoldenSpace.md)
+        ) {
+            FamilyMonolithCard(
+                modifier = Modifier.weight(1f),
+                title = "Nano",
+                params = "450M",
+                speedDots = 5,
+                accuracyDots = 4,
+                selected = selectedFamily == ModelFamily.NANO_2_0,
+                hasInstalled = installed.any { it.family == ModelFamily.NANO_2_0 },
+                onClick = { selectedFamily = ModelFamily.NANO_2_0 }
+            )
+            FamilyMonolithCard(
+                modifier = Modifier.weight(1f),
+                title = "Flagship",
+                params = "2B",
+                speedDots = 3,
+                accuracyDots = 5,
+                selected = selectedFamily == ModelFamily.FULL_2_0,
+                hasInstalled = installed.any { it.family == ModelFamily.FULL_2_0 },
+                onClick = { selectedFamily = ModelFamily.FULL_2_0 }
+            )
+        }
+
+        // Precision & Action Plinth (Shows storage & 16GB RAM footprint visually!)
+        StoneCard(
+            modifier = Modifier.fillMaxWidth(),
+            highlighted = isSelectedActive,
+            accentBorder = FlowColors.SoapstoneGold
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = focusedVariant.displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = FlowColors.TextPrimary
+                )
+                if (isInstalled) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = "Installed",
+                        tint = FlowColors.MalachiteReady,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(GoldenSpace.md))
+
+            // 3-Segment Precision Switcher: Q4F16 | Q4 ★ | FP32
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(GoldenSpace.md))
+                    .background(FlowColors.BgObsidian)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                ModelPrecision.entries.forEach { prec ->
+                    val chosen = selectedPrecision == prec
+                    val variantForPrec = CohereModelVariant.entries.first { it.family == selectedFamily && it.precision == prec }
+                    val installedHere = variantForPrec in installed
+                    val label = when (prec) {
+                        ModelPrecision.Q4F16 -> "Q4F16"
+                        ModelPrecision.Q4 -> "Q4 ★"
+                        ModelPrecision.FP32 -> "FP32"
+                    }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(GoldenSpace.sm))
+                            .background(if (chosen) FlowColors.SurfacePlinth else FlowColors.BgObsidian)
+                            .border(
+                                width = 1.dp,
+                                color = if (chosen) FlowColors.SoapstoneGold.copy(alpha = 0.7f) else FlowColors.BgObsidian,
+                                shape = RoundedCornerShape(GoldenSpace.sm)
+                            )
+                            .clickable { selectedPrecision = prec }
+                            .padding(vertical = GoldenSpace.sm),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (installedHere) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(FlowColors.MalachiteReady)
+                            )
+                            Spacer(Modifier.size(5.dp))
+                        }
                         Text(
-                            when (provider) {
-                                InferenceProvider.ON_DEVICE -> "On-Device"
-                                InferenceProvider.COHERE_API -> "Cohere API"
-                                InferenceProvider.CUSTOM_VLLM -> "vLLM Server"
-                            }
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
+                            color = if (chosen) FlowColors.SunlitOchre else FlowColors.TextSecondary
                         )
                     }
+                }
+            }
+
+            Spacer(Modifier.height(GoldenSpace.md))
+
+            // Visual RAM Footprint Bar relative to device's 16 GB RAM
+            val totalRamMb = (hwInfo.totalRamGb * 1024f).coerceAtLeast(4096f)
+            val ramFrac = (focusedVariant.approxRamMb / totalRamMb).coerceIn(0.03f, 0.95f)
+            ResourceBarRow(
+                label = "RAM",
+                valueText = "~${"%.1f".format(focusedVariant.approxRamMb / 1024f)} / ${"%.0f".format(hwInfo.totalRamGb)} GB",
+                fraction = ramFrac,
+                barColor = FlowColors.SoapstoneGold
+            )
+            Spacer(Modifier.height(GoldenSpace.sm))
+            ResourceBarRow(
+                label = "Disk",
+                valueText = if (focusedVariant.approxDiskMb >= 1000) {
+                    "~${"%.1f".format(focusedVariant.approxDiskMb / 1024f)} GB"
+                } else {
+                    "~${focusedVariant.approxDiskMb} MB"
+                },
+                fraction = (focusedVariant.approxDiskMb / 10_000f).coerceIn(0.04f, 1f),
+                barColor = FlowColors.MalachiteReady
+            )
+
+            // Active download progress bar
+            if (dl != null && dl.isDownloading) {
+                Spacer(Modifier.height(GoldenSpace.md))
+                LinearProgressIndicator(
+                    progress = { dl.fraction },
+                    color = FlowColors.SoapstoneGold,
+                    trackColor = FlowColors.BgObsidian,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                )
+                Spacer(Modifier.height(GoldenSpace.xs))
+                val mbDone = dl.bytesDownloaded / (1024 * 1024)
+                val mbTot = dl.totalBytes / (1024 * 1024)
+                val spd = dl.speedBytesPerSec / (1024f * 1024f)
+                Text(
+                    text = "$mbDone / $mbTot MB · ${"%.1f".format(spd)} MB/s",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FlowColors.SunlitOchre
+                )
+            } else if (dl?.error != null) {
+                Spacer(Modifier.height(GoldenSpace.sm))
+                Text(
+                    text = dl.error,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FlowColors.TerracottaPulse
+                )
+            }
+
+            Spacer(Modifier.height(GoldenSpace.md))
+
+            // Primary Action Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                when {
+                    dl?.isDownloading == true -> {
+                        OutlinedButton(
+                            onClick = { viewModel.cancelDownload(focusedVariant) },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Cancel") }
+                    }
+                    isInstalled -> {
+                        Button(
+                            onClick = { viewModel.selectAndLoadModel(focusedVariant) },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isSelectedActive) FlowColors.MalachiteDeep else FlowColors.SoapstoneGold,
+                                contentColor = if (isSelectedActive) FlowColors.TextPrimary else FlowColors.BgObsidian
+                            )
+                        ) {
+                            Text(if (isSelectedActive) "Active · Reload" else "Activate")
+                        }
+                        IconButton(onClick = { viewModel.deleteModel(focusedVariant) }) {
+                            Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = FlowColors.TextSecondary)
+                        }
+                    }
+                    else -> {
+                        Button(
+                            onClick = { viewModel.downloadModel(focusedVariant) },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = FlowColors.SoapstoneGold,
+                                contentColor = FlowColors.BgObsidian
+                            )
+                        ) {
+                            Icon(Icons.Rounded.Download, null, Modifier.size(18.dp))
+                            Spacer(Modifier.size(GoldenSpace.sm))
+                            Text("Download")
+                        }
+                    }
+                }
+            }
+        }
+
+        ChevronFriezeDivider(color = FlowColors.BorderSubtle)
+
+        // Progressive Disclosure 1: Hardware & RAM Engine Tuning (collapsed by default)
+        val engineBadge = when (engineState) {
+            is CohereOnnxEngine.EngineState.Ready -> "Warm"
+            is CohereOnnxEngine.EngineState.Loading -> "Loading"
+            else -> "${settings.intraOpThreads}T · ${settings.executionBackend.id.uppercase()}"
+        }
+        DisclosureSection(
+            title = "Engine & Hardware",
+            badge = engineBadge,
+            icon = Icons.Rounded.Tune
+        ) {
+            CompactToggleRow(
+                title = "Keep Warm in RAM",
+                checked = settings.keepModelWarmInRam,
+                onCheckedChange = { enabled ->
+                    viewModel.updateSettings { it.copy(keepModelWarmInRam = enabled) }
+                    if (!enabled) viewModel.unloadModel()
+                },
+                icon = Icons.Rounded.Memory,
+                hint = "Keeps encoder & decoder hot in 16 GB RAM for instant <10ms trigger."
+            )
+
+            if (engineState is CohereOnnxEngine.EngineState.Ready) {
+                OutlinedButton(
+                    onClick = { viewModel.unloadModel() },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Release Warm RAM") }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("CPU Threads", style = MaterialTheme.typography.bodyMedium)
+                Text("${settings.intraOpThreads}", style = MaterialTheme.typography.labelMedium, color = FlowColors.SoapstoneGold)
+            }
+            Slider(
+                value = settings.intraOpThreads.toFloat(),
+                onValueChange = { v -> viewModel.updateSettings { it.copy(intraOpThreads = v.toInt()) } },
+                valueRange = 2f..8f,
+                steps = 5,
+                colors = SliderDefaults.colors(
+                    thumbColor = FlowColors.SoapstoneGold,
+                    activeTrackColor = FlowColors.SoapstoneGold
+                )
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
+            ) {
+                ExecutionBackend.entries.forEach { ep ->
+                    val chosen = settings.executionBackend == ep
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(GoldenSpace.sm))
+                            .background(if (chosen) FlowColors.SurfacePlinth else FlowColors.BgObsidian)
+                            .border(1.dp, if (chosen) FlowColors.SoapstoneGold else FlowColors.BorderSubtle, RoundedCornerShape(GoldenSpace.sm))
+                            .clickable { viewModel.updateSettings { it.copy(executionBackend = ep) } }
+                            .padding(vertical = GoldenSpace.sm),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = ep.id.uppercase(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (chosen) FlowColors.SunlitOchre else FlowColors.TextSecondary
+                        )
+                    }
+                }
+            }
+        }
+
+        // Progressive Disclosure 2: Cloud API / Self-Hosted vLLM Backend (collapsed by default)
+        DisclosureSection(
+            title = "Cloud / vLLM Backend",
+            badge = when (settings.inferenceProvider) {
+                InferenceProvider.ON_DEVICE -> "Local"
+                InferenceProvider.COHERE_API -> "Cohere API"
+                InferenceProvider.CUSTOM_VLLM -> "vLLM"
+            },
+            icon = Icons.Rounded.CloudQueue
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
+            ) {
+                InferenceProvider.entries.forEach { provider ->
+                    val chosen = settings.inferenceProvider == provider
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(GoldenSpace.sm))
+                            .background(if (chosen) FlowColors.SurfacePlinth else FlowColors.BgObsidian)
+                            .border(1.dp, if (chosen) FlowColors.SoapstoneGold else FlowColors.BorderSubtle, RoundedCornerShape(GoldenSpace.sm))
+                            .clickable { viewModel.updateSettings { it.copy(inferenceProvider = provider) } }
+                            .padding(vertical = GoldenSpace.sm),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = when (provider) {
+                                InferenceProvider.ON_DEVICE -> "Local"
+                                InferenceProvider.COHERE_API -> "API"
+                                InferenceProvider.CUSTOM_VLLM -> "vLLM"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (chosen) FlowColors.SunlitOchre else FlowColors.TextSecondary
+                        )
+                    }
+                }
+            }
+
+            if (settings.inferenceProvider != InferenceProvider.ON_DEVICE) {
+                OutlinedTextField(
+                    value = settings.remoteEndpointUrl,
+                    onValueChange = { v -> viewModel.updateSettings { it.copy(remoteEndpointUrl = v) } },
+                    label = { Text("Endpoint URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = settings.remoteApiKey,
+                    onValueChange = { v -> viewModel.updateSettings { it.copy(remoteApiKey = v) } },
+                    label = { Text("API Key") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = settings.remoteModelName,
+                    onValueChange = { v -> viewModel.updateSettings { it.copy(remoteModelName = v) } },
+                    label = { Text("Model ID") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
 
-        if (settings.inferenceProvider == InferenceProvider.ON_DEVICE) {
-            // Keep-Warm 16 GB RAM Residency Card
-            Card(
-                colors = CardDefaults.cardColors(containerColor = FlowColors.SurfaceCard),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Keep-Warm 16 GB RAM Residency", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "Keeps encoder & decoder hot in RAM for instant <10ms dictation start.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = FlowColors.TextSecondary
-                            )
-                        }
-                        Switch(
-                            checked = settings.keepModelWarmInRam,
-                            onCheckedChange = { enabled ->
-                                viewModel.updateSettings { it.copy(keepModelWarmInRam = enabled) }
-                                if (!enabled) viewModel.unloadModel()
-                            }
-                        )
-                    }
+        Spacer(Modifier.height(GoldenSpace.sm))
+    }
+}
 
-                    // Active loaded model indicator + Unload button
-                    if (engineState is CohereOnnxEngine.EngineState.Ready) {
-                        val ready = engineState as CohereOnnxEngine.EngineState.Ready
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Loaded: ${ready.variant.displayName} (${ready.numDecoderLayers}L ${if (ready.usesFp16) "FP16" else "FP32"})",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = FlowColors.EmeraldPrimary
-                            )
-                            OutlinedButton(onClick = { viewModel.unloadModel() }) { Text("Unload RAM") }
-                        }
-                    }
-
-                    // CPU Thread Tuning
-                    Text(
-                        text = "Snapdragon Intra-Op Threads: ${settings.intraOpThreads}",
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                    Slider(
-                        value = settings.intraOpThreads.toFloat(),
-                        onValueChange = { v -> viewModel.updateSettings { it.copy(intraOpThreads = v.toInt()) } },
-                        valueRange = 2f..8f,
-                        steps = 5
-                    )
-
-                    // Execution Backend
-                    Text("ONNX Execution Provider", style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ExecutionBackend.entries.forEach { ep ->
-                            FilterChip(
-                                selected = settings.executionBackend == ep,
-                                onClick = { viewModel.updateSettings { it.copy(executionBackend = ep) } },
-                                label = { Text(ep.id.uppercase()) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            // All 6 Cohere Transcribe 2 ONNX Variants
-            CohereModelVariant.entries.forEach { variant ->
-                val isInstalled = variant in installed
-                val isSelected = settings.selectedModel == variant
-                val dl = downloads[variant]
-
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = FlowColors.SurfaceCard),
-                    shape = RoundedCornerShape(18.dp),
+@Composable
+private fun FamilyMonolithCard(
+    modifier: Modifier,
+    title: String,
+    params: String,
+    speedDots: Int,
+    accuracyDots: Int,
+    selected: Boolean,
+    hasInstalled: Boolean,
+    onClick: () -> Unit
+) {
+    StoneCard(
+        modifier = modifier,
+        highlighted = selected,
+        accentBorder = FlowColors.SoapstoneGold,
+        onClick = onClick
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (selected) FlowColors.SunlitOchre else FlowColors.TextPrimary
+            )
+            if (hasInstalled) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .then(
-                            if (isSelected) Modifier.border(1.5.dp, FlowColors.EmeraldPrimary, RoundedCornerShape(18.dp))
-                            else Modifier
-                        )
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = variant.displayName + if (variant.recommended) " ★" else "",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isSelected) FlowColors.EmeraldPrimary else FlowColors.TextPrimary
-                                )
-                                Text(
-                                    text = variant.tagline,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = FlowColors.TextSecondary
-                                )
-                            }
-                        }
-
-                        Text(
-                            text = "Disk: ~${variant.approxDiskMb} MB  •  RAM: ~${variant.approxRamMb} MB  •  14 Languages + Timestamps",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = FlowColors.SkyWhisper
-                        )
-
-                        if (dl != null && dl.isDownloading) {
-                            LinearProgressIndicator(
-                                progress = { dl.fraction },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            val mbDone = dl.bytesDownloaded / (1024 * 1024)
-                            val mbTot = dl.totalBytes / (1024 * 1024)
-                            val speedMb = dl.speedBytesPerSec / (1024f * 1024f)
-                            Text(
-                                text = "Downloading ${dl.currentFile}: $mbDone / $mbTot MB (${"%.1f".format(speedMb)} MB/s)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = FlowColors.TextSecondary
-                            )
-                        } else if (dl?.error != null) {
-                            Text(
-                                text = "Error: ${dl.error}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = FlowColors.RoseRecording
-                            )
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            when {
-                                dl?.isDownloading == true -> {
-                                    OutlinedButton(onClick = { viewModel.cancelDownload(variant) }) {
-                                        Text("Cancel")
-                                    }
-                                }
-                                isInstalled -> {
-                                    Button(
-                                        onClick = { viewModel.selectAndLoadModel(variant) },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = if (isSelected) FlowColors.EmeraldDeep else FlowColors.EmeraldPrimary
-                                        )
-                                    ) {
-                                        Text(if (isSelected) "Active (Reload)" else "Activate & Load")
-                                    }
-                                    OutlinedButton(onClick = { viewModel.deleteModel(variant) }) {
-                                        Text("Delete")
-                                    }
-                                }
-                                else -> {
-                                    Button(onClick = { viewModel.downloadModel(variant) }) {
-                                        Text("Download (~${variant.approxDiskMb} MB)")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            // Remote Cohere API / Self-Hosted vLLM Configuration Card
-            Card(
-                colors = CardDefaults.cardColors(containerColor = FlowColors.SurfaceCard),
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = if (settings.inferenceProvider == InferenceProvider.COHERE_API) "Cohere Cloud API" else "Self-Hosted vLLM Server",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    OutlinedTextField(
-                        value = settings.remoteEndpointUrl,
-                        onValueChange = { v -> viewModel.updateSettings { it.copy(remoteEndpointUrl = v) } },
-                        label = { Text("Endpoint URL") },
-                        placeholder = {
-                            Text(
-                                if (settings.inferenceProvider == InferenceProvider.COHERE_API)
-                                    "https://api.cohere.com/v2/audio/transcriptions"
-                                else
-                                    "http://192.168.1.50:8000/v1/audio/transcriptions"
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = settings.remoteApiKey,
-                        onValueChange = { v -> viewModel.updateSettings { it.copy(remoteApiKey = v) } },
-                        label = { Text("API Key / Bearer Token") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = settings.remoteModelName,
-                        onValueChange = { v -> viewModel.updateSettings { it.copy(remoteModelName = v) } },
-                        label = { Text("Model ID") },
-                        placeholder = { Text("transcribe-2.0 or transcribe-2.0-nano") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(FlowColors.MalachiteReady)
+                )
             }
         }
+        Text(
+            text = params,
+            style = MaterialTheme.typography.headlineSmall,
+            color = FlowColors.TextPrimary
+        )
+        Spacer(Modifier.height(GoldenSpace.sm))
+        StoneDotMeter("Speed", speedDots, color = FlowColors.MalachiteReady)
+        Spacer(Modifier.height(4.dp))
+        StoneDotMeter("Accuracy", accuracyDots, color = FlowColors.SoapstoneGold)
+    }
+}
 
-        Spacer(Modifier.height(16.dp))
+@Composable
+private fun ResourceBarRow(
+    label: String,
+    valueText: String,
+    fraction: Float,
+    barColor: androidx.compose.ui.graphics.Color
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = FlowColors.TextSecondary)
+            Text(valueText, style = MaterialTheme.typography.labelSmall, color = FlowColors.TextPrimary)
+        }
+        LinearProgressIndicator(
+            progress = { fraction },
+            color = barColor,
+            trackColor = FlowColors.BgObsidian,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(5.dp)
+                .clip(RoundedCornerShape(3.dp))
+        )
     }
 }
