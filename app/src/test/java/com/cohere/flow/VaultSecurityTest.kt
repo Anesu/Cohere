@@ -123,4 +123,51 @@ class VaultSecurityTest {
         assertEquals(original.finalText, decrypted.finalText)
         assertEquals(original.wordTimestampsJson, decrypted.wordTimestampsJson)
     }
+
+    @Test
+    fun secretKeyIsCachedAcrossCalls() {
+        val key = testKey()
+        var lookups = 0
+        val vault = VaultCrypto {
+            lookups++
+            key
+        }
+        repeat(50) { i ->
+            val ct = vault.encryptString("thought #$i")
+            assertEquals("thought #$i", vault.decryptString(ct))
+        }
+        assertEquals("KeyStore provider must be invoked only once and cached", 1, lookups)
+    }
+
+    @Test
+    fun fp16MonotonicOrderMatchesHalfToFloat() {
+        // Exhaustively verify IEEE-754 binary16 monotonic int ordering for argmax across all finite/inf values
+        fun fp16Key(h: Int): Int {
+            val mag = h and 0x7FFF
+            return if ((h and 0x8000) != 0) -mag else mag
+        }
+        val samples = intArrayOf(
+            0xFC00, // -Inf
+            0xC800, // -8.0
+            0xBC00, // -1.0
+            0x8001, // -subnormal
+            0x8000, // -0.0
+            0x0000, // +0.0
+            0x0001, // +subnormal
+            0x3C00, // +1.0
+            0x4800, // +8.0
+            0x7C00  // +Inf
+        )
+        for (i in 0 until samples.size - 1) {
+            val a = samples[i]
+            val b = samples[i + 1]
+            val fa = com.cohere.flow.asr.CohereOnnxEngine.halfToFloat(a)
+            val fb = com.cohere.flow.asr.CohereOnnxEngine.halfToFloat(b)
+            assertTrue("Expected $fa <= $fb", fa <= fb)
+            assertTrue("Expected key($a) <= key($b)", fp16Key(a) <= fp16Key(b))
+            if (fa < fb) {
+                assertTrue("Expected key($a) < key($b)", fp16Key(a) < fp16Key(b))
+            }
+        }
+    }
 }

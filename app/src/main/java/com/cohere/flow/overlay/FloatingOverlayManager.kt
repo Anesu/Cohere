@@ -428,14 +428,30 @@ class FloatingOverlayManager(
     }
 
     /**
-     * Dzimba Monolith carved basalt-and-gold capsule canvas.
+     * Zero-allocation 30 FPS Dzimba Monolith carved basalt-and-gold capsule canvas.
+     * All shaders, paints, rects, colors, and 1 Hz timer text are cached outside `onDraw()`.
      */
     private class MonolithPillView(context: Context) : View(context) {
         private var session: FlowSessionState = FlowSessionState.Idle
-        private var bars: List<Float> = List(16) { 0.1f }
+        private var bars: FloatArray = FloatArray(16) { 0.1f }
         private var elapsedMs: Long = 0L
+        private var lastFormattedSec: Long = -1L
+        private var cachedTimerText: String = "0:00"
         private var isWhisper: Boolean = false
         private var modelShortTag: String = "2B"
+
+        private val colorBgTop = Color.parseColor("#F5211E19")
+        private val colorBgBottom = Color.parseColor("#F50E0D0B")
+        private val colorGoldPrimary = Color.parseColor("#DDA853")
+        private val colorGoldBright = Color.parseColor("#EDC984")
+        private val colorGoldDeep = Color.parseColor("#8C6226")
+        private val colorGoldMid = Color.parseColor("#A67532")
+        private val colorInnerRim = Color.parseColor("#44EDC984")
+        private val colorTextPrimary = Color.parseColor("#F3EDE2")
+        private val colorTerracotta = Color.parseColor("#D45B38")
+        private val colorViolet = Color.parseColor("#B38CD9")
+        private val colorWhisper = Color.parseColor("#7CA7B8")
+        private val idleBarHeights = floatArrayOf(0.24f, 0.44f, 0.66f, 0.44f, 0.24f)
 
         private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val outerGoldRim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -443,16 +459,39 @@ class FloatingOverlayManager(
         }
         private val innerRim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
+            color = colorInnerRim
         }
         private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             strokeCap = Paint.Cap.ROUND
         }
         private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#F3EDE2")
+            color = colorTextPrimary
         }
         private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val micPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
         private val rect = RectF()
         private val innerRect = RectF()
+        private val micBodyRect = RectF()
+        private val micArcRect = RectF()
+
+        private var cachedBgShader: LinearGradient? = null
+        private var cachedRimShader: LinearGradient? = null
+        private var cachedBarShader: LinearGradient? = null
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (w <= 0 || h <= 0) return
+            val wf = w.toFloat()
+            val hf = h.toFloat()
+            cachedBgShader = LinearGradient(0f, 0f, 0f, hf, colorBgTop, colorBgBottom, Shader.TileMode.CLAMP)
+            cachedRimShader = LinearGradient(0f, 0f, wf, hf, colorGoldBright, colorGoldDeep, Shader.TileMode.CLAMP)
+            cachedBarShader = LinearGradient(0f, hf * 0.18f, 0f, hf * 0.82f, colorGoldBright, colorGoldMid, Shader.TileMode.CLAMP)
+            bgPaint.shader = cachedBgShader
+            outerGoldRim.shader = cachedRimShader
+        }
 
         fun updateState(
             s: FlowSessionState,
@@ -462,6 +501,13 @@ class FloatingOverlayManager(
             session = s
             bars = telemetry.bars
             elapsedMs = telemetry.elapsedMs
+            val sec = elapsedMs / 1000L
+            if (sec != lastFormattedSec) {
+                lastFormattedSec = sec
+                val mins = sec / 60L
+                val rem = sec % 60L
+                cachedTimerText = if (rem < 10L) "$mins:0$rem" else "$mins:$rem"
+            }
             isWhisper = settings.whisperMode
             modelShortTag = settings.selectedModel.family.paramCount
             invalidate()
@@ -477,67 +523,46 @@ class FloatingOverlayManager(
             val isCommand = (session as? FlowSessionState.Recording)?.isCommandMode == true ||
                 (session as? FlowSessionState.Transcribing)?.isCommandMode == true
 
-            val goldPrimary = Color.parseColor("#DDA853")
-            val goldBright = Color.parseColor("#EDC984")
             val accent = when {
-                isCommand -> Color.parseColor("#B38CD9")
-                isWhisper -> Color.parseColor("#7CA7B8")
-                else -> goldPrimary
+                isCommand -> colorViolet
+                isWhisper -> colorWhisper
+                else -> colorGoldPrimary
             }
 
-            // Basalt stone body
+            // Basalt stone body (reuses cached LinearGradient shader)
             val rimStroke = (h * 0.048f).coerceIn(2.2f, 5f)
             rect.set(rimStroke, rimStroke, w - rimStroke, h - rimStroke)
-            bgPaint.shader = LinearGradient(
-                0f, 0f, 0f, h,
-                Color.parseColor("#F5211E19"),
-                Color.parseColor("#F50E0D0B"),
-                Shader.TileMode.CLAMP
-            )
             canvas.drawRoundRect(rect, radius, radius, bgPaint)
 
-            // Double burnished gold bezel rim (Concept A / Companion Mockup signature!)
+            // Double burnished gold bezel rim
             outerGoldRim.strokeWidth = rimStroke
-            outerGoldRim.shader = LinearGradient(
-                0f, 0f, w, h,
-                goldBright,
-                Color.parseColor("#8C6226"),
-                Shader.TileMode.CLAMP
-            )
             canvas.drawRoundRect(rect, radius, radius, outerGoldRim)
 
             innerRect.set(rimStroke * 2.1f, rimStroke * 2.1f, w - rimStroke * 2.1f, h - rimStroke * 2.1f)
             innerRim.strokeWidth = (rimStroke * 0.45f).coerceAtLeast(1f)
-            innerRim.color = Color.parseColor("#44EDC984")
             canvas.drawRoundRect(innerRect, radius - rimStroke, radius - rimStroke, innerRim)
 
             when (session) {
                 is FlowSessionState.Recording -> {
-                    // Left Terracotta recording pulse dot
-                    dotPaint.color = if (isCommand) Color.parseColor("#B38CD9") else Color.parseColor("#D45B38")
+                    // Left Terracotta / Violet recording pulse dot
+                    dotPaint.color = if (isCommand) colorViolet else colorTerracotta
                     canvas.drawCircle(h * 0.48f, h / 2f, h * 0.14f, dotPaint)
 
-                    // Timer next to dot ("0:12")
-                    val secs = elapsedMs / 1000
-                    val timerText = String.format("%d:%02d", secs / 60, secs % 60)
+                    // Timer next to dot ("0:12", formatted at 1 Hz instead of 30 Hz)
+                    val timerText = cachedTimerText
                     textPaint.textSize = h * 0.30f
-                    textPaint.color = Color.parseColor("#F3EDE2")
+                    textPaint.color = colorTextPrimary
                     val timerX = h * 0.76f
                     canvas.drawText(timerText, timerX, h * 0.60f, textPaint)
 
-                    // Multi-cluster golden Mbira waveform in center
+                    // Multi-cluster golden Mbira waveform in center (primitive FloatArray, cached shader)
                     val waveStartX = timerX + textPaint.measureText(timerText) + h * 0.22f
                     val waveEndX = w - h * 0.72f
                     val barCount = bars.size
-                    if (waveEndX > waveStartX + 20f) {
+                    if (waveEndX > waveStartX + 20f && barCount > 0) {
                         val step = max(4f, (waveEndX - waveStartX) / barCount)
                         barPaint.strokeWidth = max(2.8f, step * 0.50f)
-                        barPaint.shader = LinearGradient(
-                            0f, h * 0.18f, 0f, h * 0.82f,
-                            goldBright,
-                            Color.parseColor("#A67532"),
-                            Shader.TileMode.CLAMP
-                        )
+                        barPaint.shader = cachedBarShader
                         val mid = (barCount - 1) / 2f
                         for (i in 0 until barCount) {
                             val dist = abs(i - mid) / max(1f, mid)
@@ -550,27 +575,27 @@ class FloatingOverlayManager(
                         barPaint.shader = null
                     }
 
-                    // Minimal golden mic glyph on right
+                    // Minimal golden mic glyph on right (zero-allocation pre-allocated Paint & RectFs)
                     drawMiniMicGlyph(canvas, w - h * 0.42f, h / 2f, h * 0.18f, accent)
                 }
                 is FlowSessionState.Transcribing -> {
                     textPaint.textSize = h * 0.30f
-                    textPaint.color = goldBright
+                    textPaint.color = colorGoldBright
                     val label = if (isCommand) "✦ Editing" else "Cohere $modelShortTag"
                     val tw = textPaint.measureText(label)
                     canvas.drawText(label, (w - tw) / 2f, h * 0.60f, textPaint)
                 }
                 else -> {
                     // Idle carved-stone medallion with 5-tine Golden Ratio Mbira crest
-                    val barHeights = floatArrayOf(0.24f, 0.44f, 0.66f, 0.44f, 0.24f)
                     val cx = w / 2f
                     val cy = h / 2f
                     val spacing = w * 0.115f
+                    barPaint.shader = null
                     barPaint.strokeWidth = max(2.5f, w * 0.064f)
                     barPaint.color = accent
-                    for (i in barHeights.indices) {
+                    for (i in idleBarHeights.indices) {
                         val x = cx + (i - 2) * spacing
-                        val half = h * barHeights[i] * 0.38f
+                        val half = h * idleBarHeights[i] * 0.38f
                         canvas.drawLine(x, cy - half, x, cy + half, barPaint)
                     }
                 }
@@ -578,17 +603,13 @@ class FloatingOverlayManager(
         }
 
         private fun drawMiniMicGlyph(canvas: Canvas, cx: Float, cy: Float, r: Float, color: Int) {
-            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                this.color = color
-                style = Paint.Style.STROKE
-                strokeWidth = (r * 0.24f).coerceAtLeast(1.8f)
-                strokeCap = Paint.Cap.ROUND
-            }
-            val body = RectF(cx - r * 0.45f, cy - r * 0.85f, cx + r * 0.45f, cy + r * 0.25f)
-            canvas.drawRoundRect(body, r * 0.45f, r * 0.45f, p)
-            val arc = RectF(cx - r * 0.78f, cy - r * 0.45f, cx + r * 0.78f, cy + r * 0.58f)
-            canvas.drawArc(arc, 0f, 180f, false, p)
-            canvas.drawLine(cx, cy + r * 0.58f, cx, cy + r * 0.95f, p)
+            micPaint.color = color
+            micPaint.strokeWidth = (r * 0.24f).coerceAtLeast(1.8f)
+            micBodyRect.set(cx - r * 0.45f, cy - r * 0.85f, cx + r * 0.45f, cy + r * 0.25f)
+            canvas.drawRoundRect(micBodyRect, r * 0.45f, r * 0.45f, micPaint)
+            micArcRect.set(cx - r * 0.78f, cy - r * 0.45f, cx + r * 0.78f, cy + r * 0.58f)
+            canvas.drawArc(micArcRect, 0f, 180f, false, micPaint)
+            canvas.drawLine(cx, cy + r * 0.58f, cx, cy + r * 0.95f, micPaint)
         }
     }
 }

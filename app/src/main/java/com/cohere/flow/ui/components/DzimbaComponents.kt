@@ -226,28 +226,31 @@ fun ZimbabweBirdCrest(
  */
 @Composable
 fun MbiraWaveform(
-    bars: List<Float>,
+    bars: FloatArray,
     accentColor: Color,
     isActive: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val brush = remember(accentColor) {
+        Brush.verticalGradient(
+            listOf(FlowColors.SunlitOchre, accentColor, FlowColors.AgedBronze)
+        )
+    }
     Canvas(modifier = modifier) {
         val count = 29
         val slotW = size.width / count
         val barW = (slotW * 0.42f).coerceIn(3.5f, 8f)
         val centerY = size.height / 2f
         val mid = (count - 1) / 2f
-        val brush = Brush.verticalGradient(
-            listOf(FlowColors.SunlitOchre, accentColor, FlowColors.AgedBronze)
-        )
+        val maxSrcIdx = (bars.size - 1).coerceAtLeast(0)
 
         for (i in 0 until count) {
             val norm = (i - mid) / mid // -1..1
             // Multi-cluster harmonic envelope (3 rhythmic peaks like Concept A!)
             val outerFade = (1f - norm * norm).coerceIn(0.08f, 1f)
             val cluster = 0.55f + 0.45f * abs(sin(norm * 2.75f * PI).toFloat())
-            val srcIdx = ((i.toFloat() / count) * bars.size).toInt().coerceIn(0, bars.lastIndex)
-            val live = if (isActive) (0.28f + bars[srcIdx] * 0.72f) else 0.42f
+            val srcIdx = ((i.toFloat() / count) * bars.size).toInt().coerceIn(0, maxSrcIdx)
+            val live = if (isActive && bars.isNotEmpty()) (0.28f + bars[srcIdx] * 0.72f) else 0.42f
             val amp = (outerFade * cluster * live).coerceIn(0.08f, 1f)
             val barH = max(5f, size.height * amp * 0.92f)
             val x = i * slotW + (slotW - barW) / 2f

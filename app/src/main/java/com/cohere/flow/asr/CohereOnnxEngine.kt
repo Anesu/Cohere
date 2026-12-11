@@ -37,7 +37,7 @@ class CohereOnnxEngine(
         private const val MAX_DECODE_TOKENS = 480
         private const val SHORT_CLIP_AUTO_LANG_THRESHOLD_SEC = 3.5f
 
-        /** Fast IEEE 754 float16 (half-precision uint16) to float32 conversion. */
+        /** Exact IEEE 754 binary16 (uint16) to binary32 float conversion. */
         fun halfToFloat(hbits: Int): Float {
             val mant = hbits and 0x03FF
             val exp = hbits and 0x7C00
@@ -52,13 +52,13 @@ class CohereOnnxEngine(
                         java.lang.Float.intBitsToFloat(sign)
                     } else {
                         var m = mant
-                        var e = 0x1C400
+                        var exp32 = 113 // 127 - 14
                         while ((m and 0x0400) == 0) {
                             m = m shl 1
-                            e -= 0x400
+                            exp32--
                         }
                         m = m and 0x03FF
-                        java.lang.Float.intBitsToFloat(sign or ((e + 0x1C000) shl 13) or (m shl 13))
+                        java.lang.Float.intBitsToFloat(sign or (exp32 shl 23) or (m shl 13))
                     }
                 }
                 else -> {
@@ -96,6 +96,20 @@ class CohereOnnxEngine(
     private var decKvHeads: Long = 4L
     private var encKvHeads: Long = 8L
     private var headDim: Long = 128L
+
+    // Precomputed KV-cache tensor name arrays & reusable decode buffers (zero string/map churn per token!)
+    private var pastDecKeyNames: Array<String> = emptyArray()
+    private var pastDecValNames: Array<String> = emptyArray()
+    private var pastEncKeyNames: Array<String> = emptyArray()
+    private var pastEncValNames: Array<String> = emptyArray()
+    private var presDecKeyNames: Array<String> = emptyArray()
+    private var presDecValNames: Array<String> = emptyArray()
+    private var presEncKeyNames: Array<String> = emptyArray()
+    private var presEncValNames: Array<String> = emptyArray()
+    private var logitFloatScratch: FloatArray = FloatArray(0)
+    private var logitShortScratch: ShortArray = ShortArray(0)
+    private val singleTokenIds: LongArray = LongArray(1)
+    private val singleTokenShape: LongArray = longArrayOf(1L, 1L)
 
     private val _state = MutableStateFlow<EngineState>(EngineState.Unloaded)
     val state: StateFlow<EngineState> = _state.asStateFlow()
@@ -255,6 +269,16 @@ class CohereOnnxEngine(
         decKvHeads = decKeyInfo?.shape?.getOrNull(1)?.takeIf { it > 0 } ?: 4L
         encKvHeads = encKeyInfo?.shape?.getOrNull(1)?.takeIf { it > 0 } ?: 8L
         headDim = decKeyInfo?.shape?.getOrNull(3)?.takeIf { it > 0 } ?: 128L
+
+        // Precompute KV tensor name strings once per model load (eliminates 32–64 String allocs per token!)
+        pastDecKeyNames = Array(numDecoderLayers) { "past_key_values.$it.decoder.key" }
+        pastDecValNames = Array(numDecoderLayers) { "past_key_values.$it.decoder.value" }
+        pastEncKeyNames = Array(numDecoderLayers) { "past_key_values.$it.encoder.key" }
+        pastEncValNames = Array(numDecoderLayers) { "past_key_values.$it.encoder.value" }
+        presDecKeyNames = Array(numDecoderLayers) { "present.$it.decoder.key" }
+        presDecValNames = Array(numDecoderLayers) { "present.$it.decoder.value" }
+        presEncKeyNames = Array(numDecoderLayers) { "present.$it.encoder.key" }
+        presEncValNames = Array(numDecoderLayers) { "present.$it.encoder.value" }
     }
 
     /**
@@ -392,19 +416,20 @@ class CohereOnnxEngine(
             val emptyEncShape = longArrayOf(1L, encKvHeads, 0L, headDim)
 
             val generatedTokens = ArrayList<Int>(64)
-            var currentInputIds = promptIds
+            val promptShape = longArrayOf(1L, promptIds.size.toLong())
+            val inputs = HashMap<String, OnnxTensor>(2 + numDecoderLayers * 4)
+            inputs["encoder_hidden_states"] = encoderHiddenStates
+
             var lastToken = -1
             var repeatCount = 0
 
             for (step in 0 until MAX_DECODE_TOKENS) {
-                val idTensor = OnnxTensor.createTensor(
-                    env,
-                    LongBuffer.wrap(currentInputIds),
-                    longArrayOf(1L, currentInputIds.size.toLong())
-                )
-                val inputs = HashMap<String, OnnxTensor>(2 + numDecoderLayers * 4)
+                val idTensor = if (step == 0) {
+                    OnnxTensor.createTensor(env, LongBuffer.wrap(promptIds), promptShape)
+                } else {
+                    OnnxTensor.createTensor(env, LongBuffer.wrap(singleTokenIds), singleTokenShape)
+                }
                 inputs["input_ids"] = idTensor
-                inputs["encoder_hidden_states"] = encoderHiddenStates
 
                 if (step == 0) {
                     for (layer in 0 until numDecoderLayers) {
@@ -412,23 +437,23 @@ class CohereOnnxEngine(
                         val dv = createEmptyKvTensor(env, emptyDecShape, kvJavaType).also { emptyTensorsToClose.add(it) }
                         val ek = createEmptyKvTensor(env, emptyEncShape, kvJavaType).also { emptyTensorsToClose.add(it) }
                         val ev = createEmptyKvTensor(env, emptyEncShape, kvJavaType).also { emptyTensorsToClose.add(it) }
-                        inputs["past_key_values.$layer.decoder.key"] = dk
-                        inputs["past_key_values.$layer.decoder.value"] = dv
-                        inputs["past_key_values.$layer.encoder.key"] = ek
-                        inputs["past_key_values.$layer.encoder.value"] = ev
+                        inputs[pastDecKeyNames[layer]] = dk
+                        inputs[pastDecValNames[layer]] = dv
+                        inputs[pastEncKeyNames[layer]] = ek
+                        inputs[pastEncValNames[layer]] = ev
                     }
                 } else {
                     val decSource = prevStepResult!!
-                    val encSource = firstStepResult!!
+                    if (step == 1) {
+                        val encSource = firstStepResult!!
+                        for (layer in 0 until numDecoderLayers) {
+                            inputs[pastEncKeyNames[layer]] = encSource.get(presEncKeyNames[layer]).orElseThrow() as OnnxTensor
+                            inputs[pastEncValNames[layer]] = encSource.get(presEncValNames[layer]).orElseThrow() as OnnxTensor
+                        }
+                    }
                     for (layer in 0 until numDecoderLayers) {
-                        inputs["past_key_values.$layer.decoder.key"] =
-                            decSource.get("present.$layer.decoder.key").orElseThrow() as OnnxTensor
-                        inputs["past_key_values.$layer.decoder.value"] =
-                            decSource.get("present.$layer.decoder.value").orElseThrow() as OnnxTensor
-                        inputs["past_key_values.$layer.encoder.key"] =
-                            encSource.get("present.$layer.encoder.key").orElseThrow() as OnnxTensor
-                        inputs["past_key_values.$layer.encoder.value"] =
-                            encSource.get("present.$layer.encoder.value").orElseThrow() as OnnxTensor
+                        inputs[pastDecKeyNames[layer]] = decSource.get(presDecKeyNames[layer]).orElseThrow() as OnnxTensor
+                        inputs[pastDecValNames[layer]] = decSource.get(presDecValNames[layer]).orElseThrow() as OnnxTensor
                     }
                 }
 
@@ -465,7 +490,7 @@ class CohereOnnxEngine(
                 }
 
                 generatedTokens.add(nextToken)
-                currentInputIds = longArrayOf(nextToken.toLong())
+                singleTokenIds[0] = nextToken.toLong()
             }
 
             val text = tok.decode(generatedTokens, skipSpecialTokens = true)
@@ -507,6 +532,12 @@ class CohereOnnxEngine(
         }
     }
 
+    /**
+     * Bulk-copy greedy argmax over the final sequence position `[1, seqLen, vocabSize]`.
+     * - FP32: single bulk `FloatBuffer.get(array)` copy instead of 16,384+ NIO bounds-checked reads.
+     * - FP16: single bulk `ShortBuffer.get(array)` + exact monotonic IEEE-754 sign-magnitude int ordering
+     *   (zero `halfToFloat()` conversions across the entire vocab!).
+     */
     private fun argmaxLastToken(logitsTensor: OnnxTensor): Int {
         val info = logitsTensor.info
         val shape = info.shape // [1, seqLen, vocabSize]
@@ -515,23 +546,39 @@ class CohereOnnxEngine(
         val lastOffset = (seqLen - 1) * vocabSize
 
         var bestIdx = CohereTokenizer.TOKEN_EOS
-        var bestVal = Float.NEGATIVE_INFINITY
 
         if (info.type == OnnxJavaType.FLOAT16) {
-            val byteBuf = logitsTensor.byteBuffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
-            val shortBuf = byteBuf.asShortBuffer()
+            if (logitShortScratch.size < vocabSize) {
+                logitShortScratch = ShortArray(vocabSize)
+            }
+            val scratch = logitShortScratch
+            val shortBuf = logitsTensor.byteBuffer.duplicate().order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            shortBuf.position(lastOffset)
+            shortBuf.get(scratch, 0, vocabSize)
+
+            var bestKey = Int.MIN_VALUE
             for (v in 0 until vocabSize) {
-                val h = shortBuf.get(lastOffset + v).toInt() and 0xFFFF
-                val f = halfToFloat(h)
-                if (f > bestVal) {
-                    bestVal = f
+                val h = scratch[v].toInt() and 0xFFFF
+                val mag = h and 0x7FFF
+                if (mag > 0x7C00) continue // Skip IEEE-754 half NaN
+                val key = if ((h and 0x8000) != 0) -mag else mag
+                if (key > bestKey) {
+                    bestKey = key
                     bestIdx = v
                 }
             }
         } else {
-            val floatBuf = logitsTensor.floatBuffer
+            if (logitFloatScratch.size < vocabSize) {
+                logitFloatScratch = FloatArray(vocabSize)
+            }
+            val scratch = logitFloatScratch
+            val floatBuf = logitsTensor.floatBuffer.duplicate()
+            floatBuf.position(lastOffset)
+            floatBuf.get(scratch, 0, vocabSize)
+
+            var bestVal = Float.NEGATIVE_INFINITY
             for (v in 0 until vocabSize) {
-                val f = floatBuf.get(lastOffset + v)
+                val f = scratch[v]
                 if (f > bestVal) {
                     bestVal = f
                     bestIdx = v

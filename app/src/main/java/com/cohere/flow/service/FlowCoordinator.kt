@@ -110,6 +110,7 @@ class FlowCoordinator(
     companion object {
         private const val TAG = "FlowCoordinator"
         private const val CLIPBOARD_LABEL = "Cohere"
+        private val WHITESPACE_REGEX = Regex("\\s+")
     }
 
     private data class PendingVadSegment(
@@ -150,6 +151,11 @@ class FlowCoordinator(
     private var currentActivePkg: String? = null
     private var currentActiveAppLabel: String? = null
 
+    // Hot in-RAM rule caches hydrated from Room Flows (eliminates 3 SQLite queries per dictation!)
+    @Volatile private var cachedDictRules: List<com.cohere.flow.flowengine.DictionaryRule>? = null
+    @Volatile private var cachedEnabledSnippets: List<com.cohere.flow.flowengine.VoiceSnippet>? = null
+    @Volatile private var cachedStyleRules: List<com.cohere.flow.flowengine.AppStyleRule>? = null
+
     // Live VAD streaming state
     private val streamChunksLock = Any()
     private val committedStreamChunks = mutableListOf<CommittedStreamChunk>()
@@ -158,6 +164,24 @@ class FlowCoordinator(
 
     // Auto-clear clipboard timer
     private var clipboardClearJob: Job? = null
+
+    init {
+        scope.launch(Dispatchers.IO) {
+            database.dictionaryDao().observeAll().collect { list ->
+                cachedDictRules = list.map { it.toRule() }
+            }
+        }
+        scope.launch(Dispatchers.IO) {
+            database.snippetDao().observeAll().collect { list ->
+                cachedEnabledSnippets = list.filter { it.isEnabled }.map { it.toSnippet() }
+            }
+        }
+        scope.launch(Dispatchers.IO) {
+            database.appStyleDao().observeAll().collect { list ->
+                cachedStyleRules = list.map { it.toRule() }
+            }
+        }
+    }
 
     fun hasMicPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -592,9 +616,9 @@ class FlowCoordinator(
         settings: FlowSettings,
         encryptedAudioFile: File?
     ) {
-        val dictRules = withContext(Dispatchers.IO) { database.dictionaryDao().getAllNow().map { it.toRule() } }
-        val snippets = withContext(Dispatchers.IO) { database.snippetDao().getEnabledNow().map { it.toSnippet() } }
-        val styleRules = withContext(Dispatchers.IO) { database.appStyleDao().getAllNow().map { it.toRule() } }
+        val dictRules = cachedDictRules ?: withContext(Dispatchers.IO) { database.dictionaryDao().getAllNow().map { it.toRule() } }
+        val snippets = cachedEnabledSnippets ?: withContext(Dispatchers.IO) { database.snippetDao().getEnabledNow().map { it.toSnippet() } }
+        val styleRules = cachedStyleRules ?: withContext(Dispatchers.IO) { database.appStyleDao().getAllNow().map { it.toRule() } }
         val clipText = readClipboardText()
 
         val processed = postProcessor.process(
@@ -625,7 +649,7 @@ class FlowCoordinator(
             sensitiveClipboard = settings.sensitiveClipboard,
             clipboardAutoClearSec = settings.clipboardAutoClearSec
         )
-        val wordCount = finalText.trim().split(Regex("\\s+")).count { it.isNotEmpty() }
+        val wordCount = finalText.trim().split(WHITESPACE_REGEX).count { it.isNotEmpty() }
 
         // Zero-Retention Incognito Mode: skip DB storage entirely!
         if (!settings.incognitoMode) {
@@ -709,7 +733,7 @@ class FlowCoordinator(
                 val entity = DictationEntryEntity(
                     finalText = summary,
                     rawTranscript = "[CMD] ${transcription.rawTranscript}",
-                    wordCount = transcription.rawTranscript.split(Regex("\\s+")).count { it.isNotEmpty() },
+                    wordCount = transcription.rawTranscript.split(WHITESPACE_REGEX).count { it.isNotEmpty() },
                     audioDurationMs = transcription.audioDurationMs,
                     latencyMs = transcription.latencyMs,
                     modelId = transcription.modelId,
@@ -916,7 +940,7 @@ class FlowCoordinator(
             }
             pcm.fill(0f)
 
-            val dictRules = database.dictionaryDao().getAllNow().map { it.toRule() }
+            val dictRules = cachedDictRules ?: database.dictionaryDao().getAllNow().map { it.toRule() }
             val processed = postProcessor.process(
                 PostProcessInput(
                     rawTranscript = res.text,
@@ -929,7 +953,7 @@ class FlowCoordinator(
             val plainEntity = DictationEntryEntity(
                 finalText = processed.finalText,
                 rawTranscript = res.rawTranscript,
-                wordCount = processed.finalText.split(Regex("\\s+")).count { it.isNotEmpty() },
+                wordCount = processed.finalText.split(WHITESPACE_REGEX).count { it.isNotEmpty() },
                 audioDurationMs = res.audioDurationMs,
                 latencyMs = res.latencyMs,
                 modelId = res.modelId,

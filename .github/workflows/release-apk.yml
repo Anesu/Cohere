@@ -30,13 +30,13 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run unit tests & build S26 Ultra APK
-        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
+      - name: Run unit tests & build R8-minified S26 Ultra ARM64 APK
+        run: ./gradlew testDebugUnitTest assembleRelease --no-daemon
 
       - name: Prepare release APK asset
         run: |
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          cp app/build/outputs/apk/debug/app-debug.apk "Cohere-${TAG}-S26Ultra.apk"
+          cp app/build/outputs/apk/release/app-release.apk "Cohere-${TAG}-S26Ultra.apk"
           echo "TAG=${TAG}" >> "$GITHUB_ENV"
 
       - name: Publish GitHub Release with APK

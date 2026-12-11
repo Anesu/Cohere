@@ -84,9 +84,19 @@ class VaultCrypto(
 
     private val secureRandom = SecureRandom()
 
+    @Volatile
+    private var cachedKey: SecretKey? = null
+
+    private fun resolveKey(): SecretKey {
+        cachedKey?.let { return it }
+        return synchronized(this) {
+            cachedKey ?: keyProvider().also { cachedKey = it }
+        }
+    }
+
     val isStrongBoxOrTeeReady: Boolean
         get() = runCatching {
-            keyProvider()
+            resolveKey()
             cachedHardwareBacked ?: true
         }.getOrDefault(false)
 
@@ -114,7 +124,7 @@ class VaultCrypto(
 
     fun encryptBytes(plain: ByteArray): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        val key = keyProvider()
+        val key = resolveKey()
         // Android Keystore requires keystore-generated IV when randomizedEncryptionRequired=true
         cipher.init(Cipher.ENCRYPT_MODE, key)
         val iv = cipher.iv
@@ -130,7 +140,7 @@ class VaultCrypto(
         val iv = blob.copyOfRange(0, IV_BYTES)
         val ct = blob.copyOfRange(IV_BYTES, blob.size)
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, keyProvider(), GCMParameterSpec(GCM_TAG_BITS, iv))
+        cipher.init(Cipher.DECRYPT_MODE, resolveKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
         return cipher.doFinal(ct)
     }
 

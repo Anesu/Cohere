@@ -29,6 +29,8 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            // Debug-signed for seamless in-place personal sideload upgrades on S26 Ultra while keeping full R8 shrinking (~18 MB)
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

@@ -53,10 +53,27 @@ class AudioCaptureEngine(
 
     data class LiveAudioTelemetry(
         val rms: Float = 0f,
-        val bars: List<Float> = List(WAVEFORM_BARS) { 0.08f },
+        val bars: FloatArray = FloatArray(WAVEFORM_BARS) { 0.08f },
         val elapsedMs: Long = 0L,
         val speechDetected: Boolean = false
-    )
+    ) {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is LiveAudioTelemetry) return false
+            return rms == other.rms &&
+                elapsedMs == other.elapsedMs &&
+                speechDetected == other.speechDetected &&
+                bars.contentEquals(other.bars)
+        }
+
+        override fun hashCode(): Int {
+            var result = rms.hashCode()
+            result = 31 * result + bars.contentHashCode()
+            result = 31 * result + elapsedMs.hashCode()
+            result = 31 * result + speechDetected.hashCode()
+            return result
+        }
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var recordJob: Job? = null
@@ -188,7 +205,7 @@ class AudioCaptureEngine(
 
                 _telemetry.value = LiveAudioTelemetry(
                     rms = boostedRms,
-                    bars = barHistory.toList(),
+                    bars = barHistory.copyOf(),
                     elapsedMs = now - recordingStartMs,
                     speechDetected = speechSeen
                 )

@@ -89,6 +89,11 @@ class CohereMelSpectrogram(
         }
     }
 
+    // Reusable per-frame FFT scratch buffers (safe under CohereOnnxEngine mutex / single-threaded callers)
+    private val fftReScratch: FloatArray = FloatArray(nFft)
+    private val fftImScratch: FloatArray = FloatArray(nFft)
+    private val powerScratch: FloatArray = FloatArray(numFreqBins)
+
     data class SpectrogramFeatures(
         val data: FloatArray,   // Flattened [numFrames * featureSize] row-major (frames, 128)
         val numFrames: Int,     // Total STFT frames
@@ -181,22 +186,21 @@ class CohereMelSpectrogram(
         val audioLen = rawWaveform.size
         require(audioLen > 0) { "Audio waveform cannot be empty" }
 
-        // 1. Preemphasis: x[0] unchanged, x[t] = x[t] - 0.97 * x[t-1]
-        val signal = FloatArray(audioLen)
-        if (preemphasis != 0f) {
-            signal[0] = rawWaveform[0]
-            for (i in 1 until audioLen) {
-                signal[i] = rawWaveform[i] - preemphasis * rawWaveform[i - 1]
-            }
-        } else {
-            rawWaveform.copyInto(signal)
-        }
-
-        // 2. Center constant zero-padding (pad = nFft / 2 = 256 on both sides, matching torch.stft)
+        // 1 & 2. Fused preemphasis + center zero-padding directly into padded buffer (halves memory traffic!)
         val pad = nFft / 2
         val paddedLen = audioLen + 2 * pad
         val padded = FloatArray(paddedLen)
-        signal.copyInto(padded, destinationOffset = pad)
+        if (preemphasis != 0f) {
+            padded[pad] = rawWaveform[0]
+            var prev = rawWaveform[0]
+            for (i in 1 until audioLen) {
+                val cur = rawWaveform[i]
+                padded[pad + i] = cur - preemphasis * prev
+                prev = cur
+            }
+        } else {
+            rawWaveform.copyInto(padded, destinationOffset = pad)
+        }
 
         // Number of STFT frames matches torch.stft(..., center=True)
         val numFrames = (paddedLen - nFft) / hopLength + 1
@@ -205,9 +209,9 @@ class CohereMelSpectrogram(
 
         // Output buffer [numFrames, featureSize]
         val melSpec = FloatArray(numFrames * featureSize)
-        val fftRe = FloatArray(nFft)
-        val fftIm = FloatArray(nFft)
-        val power = FloatArray(numFreqBins)
+        val fftRe = fftReScratch
+        val fftIm = fftImScratch
+        val power = powerScratch
 
         for (frame in 0 until numFrames) {
             val offset = frame * hopLength
