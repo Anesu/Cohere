@@ -12,6 +12,17 @@
             android:targetClass="com.cohere.flow.integration.TriggerActivity" />
     </shortcut>
     <shortcut
+        android:shortcutId="ambient_notes"
+        android:enabled="true"
+        android:icon="@drawable/ic_ambient_dot"
+        android:shortcutShortLabel="@string/shortcut_ambient_short"
+        android:shortcutLongLabel="@string/shortcut_ambient_long">
+        <intent
+            android:action="com.cohere.flow.ACTION_TOGGLE_DISCREET"
+            android:targetPackage="com.cohere.flow"
+            android:targetClass="com.cohere.flow.integration.TriggerActivity" />
+    </shortcut>
+    <shortcut
         android:shortcutId="command_mode"
         android:enabled="true"
         android:icon="@drawable/ic_flow_spark"

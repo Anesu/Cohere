@@ -51,6 +51,23 @@ class ModelManager(
         private const val TAG = "ModelManager"
         private const val BUFFER_SIZE = 256 * 1024
         const val SHARED_RELATIVE_PATH = "Models/Cohere"
+
+        private val DISCREET_NANO_PRIORITY = listOf(
+            CohereModelVariant.NANO_Q4,
+            CohereModelVariant.NANO_Q4F16,
+            CohereModelVariant.NANO_FP32
+        )
+
+        /** Pure selection logic: prefers the user's chosen Nano variant, then fastest installed Nano. */
+        fun selectDiscreetNanoVariant(
+            preferred: CohereModelVariant,
+            installed: Set<CohereModelVariant>
+        ): CohereModelVariant? {
+            if (preferred.family == ModelFamily.NANO_2_0 && preferred in installed) {
+                return preferred
+            }
+            return DISCREET_NANO_PRIORITY.firstOrNull { it in installed }
+        }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -122,6 +139,17 @@ class ModelManager(
             return true
         }
         return isModelCompleteInDir(File(privateModelsRootDir(), variant.id), variant)
+    }
+
+    /**
+     * Resolves the best installed Cohere Transcribe 2.0 Nano (450M) variant for long real-time
+     * Discreet background sessions. Returns null only if no Nano variant is installed yet.
+     */
+    fun resolvePreferredNanoVariant(preferred: CohereModelVariant): CohereModelVariant? {
+        val installed = _installedVariants.value.ifEmpty {
+            CohereModelVariant.entries.filter { isModelInstalled(it) }.toSet()
+        }
+        return selectDiscreetNanoVariant(preferred, installed)
     }
 
     fun isModelInSharedVault(variant: CohereModelVariant): Boolean {

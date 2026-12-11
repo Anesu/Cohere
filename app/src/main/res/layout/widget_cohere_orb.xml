@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_orb_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="4dp">
+
+    <ImageButton
+        android:id="@+id/widget_orb_btn"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_gravity="center"
+        android:background="@drawable/widget_orb_bg"
+        android:contentDescription="@string/shortcut_dictate_short"
+        android:padding="13dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_flow_mic"
+        android:tint="@color/widget_orb_icon" />
+</FrameLayout>

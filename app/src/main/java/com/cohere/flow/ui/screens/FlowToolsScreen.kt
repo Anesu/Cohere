@@ -135,28 +135,34 @@ fun FlowToolsScreen(viewModel: FlowViewModel) {
             }
         }
 
-        // Tactile Stone Segmented Switcher
+        // Tactile Stone Segmented Switcher with smooth color transitions
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(GoldenSpace.md))
+                .clip(RoundedCornerShape(GoldenSpace.radiusMd))
                 .background(FlowColors.SurfaceCard)
-                .border(1.dp, FlowColors.BorderSubtle, RoundedCornerShape(GoldenSpace.md))
+                .border(1.dp, FlowColors.BorderSubtle, RoundedCornerShape(GoldenSpace.radiusMd))
                 .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             tabs.forEachIndexed { idx, label ->
                 val selected = subTab == idx
+                val segBg by androidx.compose.animation.animateColorAsState(
+                    targetValue = if (selected) FlowColors.SurfacePlinth else FlowColors.SurfaceCard,
+                    animationSpec = com.cohere.flow.ui.components.DzimbaMotion.colorSpec,
+                    label = "toolsTabBg"
+                )
+                val segBorder by androidx.compose.animation.animateColorAsState(
+                    targetValue = if (selected) FlowColors.SoapstoneGold.copy(alpha = 0.7f) else FlowColors.SurfaceCard,
+                    animationSpec = com.cohere.flow.ui.components.DzimbaMotion.colorSpec,
+                    label = "toolsTabBorder"
+                )
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(GoldenSpace.sm))
-                        .background(if (selected) FlowColors.SurfacePlinth else FlowColors.SurfaceCard)
-                        .border(
-                            1.dp,
-                            if (selected) FlowColors.SoapstoneGold.copy(alpha = 0.7f) else FlowColors.SurfaceCard,
-                            RoundedCornerShape(GoldenSpace.sm)
-                        )
+                        .clip(RoundedCornerShape(GoldenSpace.radiusSm))
+                        .background(segBg)
+                        .border(1.dp, segBorder, RoundedCornerShape(GoldenSpace.radiusSm))
                         .clickable { subTab = idx }
                         .padding(vertical = GoldenSpace.sm),
                     contentAlignment = Alignment.Center
@@ -171,11 +177,25 @@ fun FlowToolsScreen(viewModel: FlowViewModel) {
             }
         }
 
-        when (subTab) {
-            0 -> EditIntelligenceTab(viewModel, settings)
-            1 -> DictionaryTab(viewModel, dictEntries)
-            2 -> SnippetsTab(viewModel, snippets)
-            3 -> StylesTab(viewModel, settings, appStyles)
+        androidx.compose.animation.AnimatedContent(
+            targetState = subTab,
+            transitionSpec = {
+                val dir = if (targetState > initialState) 1 else -1
+                val enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(190)) +
+                    androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(210)) { (it * 0.06f * dir).toInt() }
+                val exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(130))
+                androidx.compose.animation.ContentTransform(enter, exit)
+            },
+            label = "toolsSubTab"
+        ) { activeSubTab ->
+            Column(verticalArrangement = Arrangement.spacedBy(GoldenSpace.lg)) {
+                when (activeSubTab) {
+                    0 -> EditIntelligenceTab(viewModel, settings)
+                    1 -> DictionaryTab(viewModel, dictEntries)
+                    2 -> SnippetsTab(viewModel, snippets)
+                    3 -> StylesTab(viewModel, settings, appStyles)
+                }
+            }
         }
 
         Spacer(Modifier.height(GoldenSpace.sm))
@@ -233,13 +253,6 @@ private fun EditIntelligenceTab(viewModel: FlowViewModel, settings: FlowSettings
             onCheckedChange = { v -> viewModel.updateSettings { it.copy(formatSpokenLists = v) } },
             icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
             hint = "Turns \"first..., second...\" or \"bullet point...\" into lists."
-        )
-        CompactToggleRow(
-            title = "Whisper AGC",
-            checked = settings.whisperMode,
-            onCheckedChange = { v -> viewModel.updateSettings { it.copy(whisperMode = v) } },
-            icon = Icons.Rounded.Hearing,
-            hint = "Adaptive soft-limited gain for quiet speech."
         )
     }
 

@@ -1,6 +1,20 @@
 package com.cohere.flow.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,16 +35,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -57,6 +66,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -64,16 +74,20 @@ import androidx.compose.ui.unit.dp
 import com.cohere.flow.CohereFlowApp
 import com.cohere.flow.asr.CohereLanguage
 import com.cohere.flow.asr.CohereOnnxEngine
+import com.cohere.flow.asr.ModelFamily
 import com.cohere.flow.asr.TranscriptMode
 import com.cohere.flow.service.FlowEngineService
 import com.cohere.flow.service.FlowSessionState
 import com.cohere.flow.ui.FlowViewModel
 import com.cohere.flow.ui.components.ChevronFriezeDivider
 import com.cohere.flow.ui.components.DisclosureSection
+import com.cohere.flow.ui.components.DzimbaIcons
+import com.cohere.flow.ui.components.DzimbaMotion
 import com.cohere.flow.ui.components.MbiraWaveform
 import com.cohere.flow.ui.components.StoneCard
 import com.cohere.flow.ui.components.ZimbabweBirdCrest
 import com.cohere.flow.ui.components.graniteMasonryBackground
+import com.cohere.flow.ui.components.monolithClickable
 import com.cohere.flow.ui.theme.FlowColors
 import com.cohere.flow.ui.theme.GoldenSpace
 import java.text.NumberFormat
@@ -221,38 +235,28 @@ fun StudioScreen(
                         )
                     }
                 }
-
-                IconButton(
-                    onClick = onNavigateToIntegrations,
-                    modifier = Modifier.size(30.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreHoriz,
-                        contentDescription = "Settings",
-                        tint = FlowColors.TextSecondary
-                    )
-                }
             }
         }
 
         // Concept A/B Hero — Dry-Stone Masonry Sanctuary Card crowned by Double-Chevron Frieze
-        val cardShape = RoundedCornerShape(22.dp)
+        val cardShape = RoundedCornerShape(GoldenSpace.radiusLg)
+        val heroBorderColor by animateColorAsState(
+            targetValue = when {
+                isRecording -> FlowColors.SoapstoneGold.copy(alpha = 0.78f)
+                settings.incognitoMode -> FlowColors.MbiraViolet.copy(alpha = 0.65f)
+                isDiscreetActive -> FlowColors.ZambeziMist.copy(alpha = 0.65f)
+                else -> FlowColors.BorderSubtle
+            },
+            animationSpec = DzimbaMotion.colorSpec,
+            label = "heroBorder"
+        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(cardShape)
                 .graniteMasonryBackground()
-                .border(
-                    width = 1.dp,
-                    color = when {
-                        isRecording -> FlowColors.SoapstoneGold.copy(alpha = 0.72f)
-                        settings.incognitoMode -> FlowColors.MbiraViolet.copy(alpha = 0.65f)
-                        isDiscreetActive -> FlowColors.ZambeziMist.copy(alpha = 0.65f)
-                        else -> FlowColors.BorderSubtle
-                    },
-                    shape = cardShape
-                )
-                .padding(top = 12.dp, bottom = 18.dp),
+                .border(width = 1.dp, color = heroBorderColor, shape = cardShape)
+                .padding(top = GoldenSpace.md, bottom = GoldenSpace.lg),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             ChevronFriezeDivider(
@@ -262,15 +266,15 @@ fun StudioScreen(
 
             AnimatedVisibility(visible = settings.incognitoMode || isDiscreetActive) {
                 Row(
-                    modifier = Modifier.padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.padding(top = GoldenSpace.sm),
+                    horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
                 ) {
                     if (settings.incognitoMode) {
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(GoldenSpace.radiusMd))
                                 .background(FlowColors.MbiraViolet.copy(alpha = 0.16f))
-                                .border(1.dp, FlowColors.MbiraViolet.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                                .border(1.dp, FlowColors.MbiraViolet.copy(alpha = 0.55f), RoundedCornerShape(GoldenSpace.radiusMd))
                                 .clickable { viewModel.updateSettings { it.copy(incognitoMode = false) } }
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -281,82 +285,114 @@ fun StudioScreen(
                         }
                     }
                     if (isDiscreetActive) {
+                        val nanoInstalled = installedModels.any { it.family == ModelFamily.NANO_2_0 }
+                        val recLabel = (session as? FlowSessionState.Recording)?.activeModelLabel.orEmpty()
+                        val badgeLabel = when {
+                            recLabel.isNotBlank() -> "AMBIENT · ${recLabel.uppercase()}"
+                            nanoInstalled -> "AMBIENT · NANO 450M"
+                            else -> "AMBIENT · DISCREET"
+                        }
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(GoldenSpace.radiusMd))
                                 .background(FlowColors.ZambeziMist.copy(alpha = 0.16f))
-                                .border(1.dp, FlowColors.ZambeziMist.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                                .border(1.dp, FlowColors.ZambeziMist.copy(alpha = 0.55f), RoundedCornerShape(GoldenSpace.radiusMd))
                                 .clickable { viewModel.updateSettings { it.copy(discreetBackgroundMode = false) } }
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.Hearing, null, tint = FlowColors.ZambeziMist, modifier = Modifier.size(12.dp))
+                            Icon(DzimbaIcons.AmbientWave, null, tint = FlowColors.ZambeziMist, modifier = Modifier.size(12.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("AMBIENT · DISCREET", style = MaterialTheme.typography.labelSmall, color = FlowColors.ZambeziMist)
+                            Text(badgeLabel, style = MaterialTheme.typography.labelSmall, color = FlowColors.ZambeziMist)
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(GoldenSpace.md))
 
-            // 4 Concentric Conical Tower Rings + Glowing Halo + Sculpted 3D Soapstone-Gold Medallion
+            // 4 Concentric Breathing Conical Tower Rings + Glowing Halo + Sculpted 3D Soapstone-Gold Medallion
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(198.dp),
+                    .height(206.dp),
                 contentAlignment = Alignment.Center
             ) {
-                val pulseBoost = if (isRecording) (telemetry.rms * 20f).coerceIn(0f, 16f) else 0f
-                val haloColor = when {
-                    isCommand || settings.incognitoMode -> FlowColors.MbiraViolet
-                    isDiscreetActive -> FlowColors.ZambeziMist
-                    else -> FlowColors.TerracottaPulse
-                }
+                val breathTransition = rememberInfiniteTransition(label = "towerBreath")
+                val breath by breathTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "breathValue"
+                )
+                val targetPulse = if (isRecording) (telemetry.rms * 22f).coerceIn(2f, 18f) else (breath * 3.5f)
+                val smoothPulse by animateFloatAsState(
+                    targetValue = targetPulse,
+                    animationSpec = DzimbaMotion.snappySpring(),
+                    label = "smoothPulse"
+                )
+                val orbRecScale by animateFloatAsState(
+                    targetValue = if (isRecording) 1.045f else 1.0f,
+                    animationSpec = DzimbaMotion.gentleSpring(),
+                    label = "orbRecScale"
+                )
+                val haloColor by animateColorAsState(
+                    targetValue = when {
+                        isCommand || settings.incognitoMode -> FlowColors.MbiraViolet
+                        isDiscreetActive -> FlowColors.ZambeziMist
+                        else -> FlowColors.TerracottaPulse
+                    },
+                    animationSpec = DzimbaMotion.colorSpec,
+                    label = "haloColor"
+                )
                 val goldColor = FlowColors.SoapstoneGold
 
-                Canvas(modifier = Modifier.size(198.dp)) {
+                Canvas(modifier = Modifier.size(206.dp)) {
                     val c = center
                     val baseR = 52.dp.toPx()
 
-                    val ringRadii = listOf(baseR + 14f, baseR + 28f, baseR + 42f, baseR + 56f)
-                    val ringAlphas = listOf(0.55f, 0.34f, 0.20f, 0.10f)
+                    // Golden-ratio geometric expansion for the 4 Conical Tower rings
+                    val ringRadii = listOf(baseR + 13f, baseR + 26f, baseR + 42f, baseR + 62f)
+                    val ringAlphas = listOf(0.55f, 0.34f, 0.21f, 0.11f)
                     ringRadii.forEachIndexed { idx, r ->
                         drawCircle(
-                            color = goldColor.copy(alpha = ringAlphas[idx]),
-                            radius = r + pulseBoost * (0.4f + idx * 0.25f),
+                            color = goldColor.copy(alpha = ringAlphas[idx] * (0.88f + 0.12f * breath)),
+                            radius = r + smoothPulse * (0.45f + idx * 0.28f),
                             center = c,
-                            style = Stroke(width = if (idx == 0) 2.2f else 1.4f)
+                            style = Stroke(width = if (idx == 0) 2.2f else 1.35f)
                         )
                     }
 
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                haloColor.copy(alpha = if (isRecording) 0.58f else 0.26f),
+                                haloColor.copy(alpha = if (isRecording) 0.58f else (0.20f + 0.10f * breath)),
                                 haloColor.copy(alpha = 0f)
                             ),
                             center = c,
-                            radius = baseR + 18.dp.toPx() + pulseBoost
+                            radius = baseR + 18.dp.toPx() + smoothPulse
                         ),
-                        radius = baseR + 18.dp.toPx() + pulseBoost,
+                        radius = baseR + 18.dp.toPx() + smoothPulse,
                         center = c
                     )
                     drawCircle(
-                        color = haloColor.copy(alpha = if (isRecording) 0.90f else 0.42f),
-                        radius = baseR + 6.dp.toPx(),
+                        color = haloColor.copy(alpha = if (isRecording) 0.90f else (0.36f + 0.14f * breath)),
+                        radius = baseR + 6.dp.toPx() + smoothPulse * 0.2f,
                         center = c,
                         style = Stroke(width = 2.6f)
                     )
                 }
 
-                // Flanking 52dp Stone Orbs + Center 94dp Burnished 3D Soapstone-Gold Medallion
+                // Flanking 58dp Stone Orbs + Center 94dp Burnished 3D Soapstone-Gold Medallion (94 / 58 = 1.62 ≈ φ)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(24.dp)
+                    horizontalArrangement = Arrangement.spacedBy(GoldenSpace.lg)
                 ) {
                     StoneOrbButton(
-                        icon = Icons.Rounded.AutoAwesome,
+                        icon = DzimbaIcons.Tools,
                         active = isCommand,
                         tint = if (isCommand) FlowColors.MbiraViolet else FlowColors.SoapstoneGold,
                         contentDescription = "Command Mode",
@@ -365,7 +401,14 @@ fun StudioScreen(
 
                     Box(
                         modifier = Modifier
+                            .graphicsLayer {
+                                scaleX = orbRecScale
+                                scaleY = orbRecScale
+                            }
                             .size(GoldenSpace.orbPrimary)
+                            .monolithClickable(pressedScale = 0.92f) {
+                                viewModel.toggleDictation(commandMode = false)
+                            }
                             .clip(CircleShape)
                             .background(
                                 Brush.radialGradient(
@@ -376,8 +419,7 @@ fun StudioScreen(
                                     )
                                 )
                             )
-                            .border(2.dp, Color(0xFFF0D194).copy(alpha = 0.85f), CircleShape)
-                            .clickable { viewModel.toggleDictation(commandMode = false) },
+                            .border(2.dp, Color(0xFFF0D194).copy(alpha = 0.85f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
@@ -387,17 +429,26 @@ fun StudioScreen(
                                 .border(1.dp, Color(0x443B2507), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = if (isRecording) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                                contentDescription = "Dictate",
-                                tint = Color(0xFF3A2508),
-                                modifier = Modifier.size(38.dp)
-                            )
+                            AnimatedContent(
+                                targetState = isRecording,
+                                transitionSpec = {
+                                    (scaleIn(initialScale = 0.72f, animationSpec = DzimbaMotion.snappySpring()) + fadeIn(tween(140)))
+                                        .togetherWith(scaleOut(targetScale = 0.72f, animationSpec = tween(110)) + fadeOut(tween(110)))
+                                },
+                                label = "orbIconMorph"
+                            ) { rec ->
+                                Icon(
+                                    imageVector = if (rec) Icons.Rounded.Stop else DzimbaIcons.Studio,
+                                    contentDescription = "Dictate",
+                                    tint = Color(0xFF3A2508),
+                                    modifier = Modifier.size(38.dp)
+                                )
+                            }
                         }
                     }
 
                     StoneOrbButton(
-                        icon = Icons.Rounded.GraphicEq,
+                        icon = DzimbaIcons.FloatingPill,
                         active = FlowEngineService.isOverlayVisible,
                         tint = FlowColors.SoapstoneGold,
                         contentDescription = "Floating Pill",
@@ -412,7 +463,7 @@ fun StudioScreen(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(GoldenSpace.sm))
 
             // Multi-Cluster Symmetrical Golden Mbira Waveform
             MbiraWaveform(
@@ -425,7 +476,7 @@ fun StudioScreen(
                 isActive = isRecording || isTranscribing,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp)
+                    .padding(horizontal = GoldenSpace.lg)
                     .height(44.dp)
             )
 
@@ -436,15 +487,15 @@ fun StudioScreen(
                     color = FlowColors.SunlitOchre,
                     maxLines = 2,
                     modifier = Modifier
-                        .padding(horizontal = 20.dp, vertical = 8.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .padding(horizontal = GoldenSpace.lg, vertical = GoldenSpace.sm)
+                        .clip(RoundedCornerShape(GoldenSpace.radiusMd))
                         .background(FlowColors.BgObsidian.copy(alpha = 0.78f))
-                        .border(1.dp, FlowColors.BorderGold.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .border(1.dp, FlowColors.BorderGold.copy(alpha = 0.45f), RoundedCornerShape(GoldenSpace.radiusMd))
+                        .padding(horizontal = GoldenSpace.md, vertical = GoldenSpace.xs)
                 )
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(GoldenSpace.md))
 
             val primaryCaption = when (session) {
                 is FlowSessionState.Recording -> when {
@@ -466,14 +517,20 @@ fun StudioScreen(
                 is FlowSessionState.Transcribing -> "Cohere ${settings.selectedModel.family.paramCount}..."
                 is FlowSessionState.Completed -> "${s.deliveredToApp} · ${s.latencyMs}ms · ${"%.1f".format(s.rtfx)}×"
                 is FlowSessionState.Error -> s.message
-                FlowSessionState.Idle -> if (isModelWarm) "Ready · 16GB Warm" else "On-device ready"
+                FlowSessionState.Idle -> "On-device · Private"
             }
-            Text(
-                text = primaryCaption,
-                style = MaterialTheme.typography.labelSmall,
-                color = FlowColors.TextSecondary
-            )
-            Spacer(Modifier.height(2.dp))
+            AnimatedContent(
+                targetState = primaryCaption,
+                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                label = "studioPrimaryCaption"
+            ) { caption ->
+                Text(
+                    text = caption,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FlowColors.TextSecondary
+                )
+            }
+            Spacer(Modifier.height(GoldenSpace.xxs))
             Text(
                 text = secondaryCaption,
                 style = MaterialTheme.typography.bodySmall,
@@ -516,7 +573,7 @@ fun StudioScreen(
 
             MonolithMiniPill(
                 modifier = Modifier.weight(1f),
-                icon = Icons.Rounded.NotificationsOff,
+                icon = DzimbaIcons.AmbientWave,
                 label = "Discreet",
                 active = settings.discreetBackgroundMode
             ) {
@@ -524,22 +581,22 @@ fun StudioScreen(
             }
         }
 
-        // Unified Golden Ratio Stat Bar
+        // Golden Ratio (φ : 1) Stat Bar — zero duplicated engine badges
         StoneCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                    .padding(horizontal = GoldenSpace.xs, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(GoldenSpace.PHI)) {
                     Text(
                         text = formattedWords,
                         style = MaterialTheme.typography.headlineMedium,
                         color = FlowColors.SoapstoneGold
                     )
                     Text(
-                        text = "WORDS",
+                        text = "WORDS TODAY",
                         style = MaterialTheme.typography.labelSmall,
                         color = FlowColors.TextMuted
                     )
@@ -548,11 +605,11 @@ fun StudioScreen(
                 Box(
                     modifier = Modifier
                         .width(1.dp)
-                        .height(38.dp)
+                        .height(GoldenSpace.xl)
                         .background(FlowColors.BorderSubtle)
                 )
 
-                Spacer(Modifier.width(GoldenSpace.md))
+                Spacer(Modifier.width(GoldenSpace.lg))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.Bottom) {
@@ -561,7 +618,7 @@ fun StudioScreen(
                             style = MaterialTheme.typography.headlineMedium,
                             color = FlowColors.SoapstoneGold
                         )
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(GoldenSpace.xs))
                         Text(
                             text = "WPM",
                             style = MaterialTheme.typography.labelSmall,
@@ -570,21 +627,11 @@ fun StudioScreen(
                         )
                     }
                     Text(
-                        text = "SPEED",
+                        text = "PACE",
                         style = MaterialTheme.typography.labelSmall,
                         color = FlowColors.TextMuted
                     )
                 }
-
-                Text(
-                    text = if (isModelWarm) "16GB Warm" else "Local",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = FlowColors.OnAccent,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(FlowColors.MalachiteReady)
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
-                )
             }
         }
 
@@ -607,7 +654,7 @@ fun StudioScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(104.dp),
-                shape = RoundedCornerShape(GoldenSpace.md),
+                shape = RoundedCornerShape(GoldenSpace.radiusMd),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = FlowColors.SoapstoneGold,
                     unfocusedBorderColor = FlowColors.BorderSubtle
@@ -628,7 +675,7 @@ fun StudioScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(GoldenSpace.md))
+                            .clip(RoundedCornerShape(GoldenSpace.radiusMd))
                             .background(FlowColors.MalachiteDeep)
                             .padding(horizontal = GoldenSpace.md, vertical = GoldenSpace.sm),
                         verticalAlignment = Alignment.CenterVertically,
@@ -659,27 +706,33 @@ private fun StoneOrbButton(
     contentDescription: String,
     onClick: () -> Unit
 ) {
+    val borderColor by animateColorAsState(
+        targetValue = if (active) tint.copy(alpha = 0.85f) else FlowColors.BorderSubtle,
+        animationSpec = DzimbaMotion.colorSpec,
+        label = "orbBtnBorder"
+    )
+    val iconTint by animateColorAsState(
+        targetValue = tint,
+        animationSpec = DzimbaMotion.colorSpec,
+        label = "orbBtnTint"
+    )
     Box(
         modifier = Modifier
             .size(GoldenSpace.orbSecondary)
+            .monolithClickable(pressedScale = 0.92f, onClick = onClick)
             .clip(CircleShape)
             .background(
                 Brush.radialGradient(
                     listOf(FlowColors.SurfacePlinth, FlowColors.SurfaceCard)
                 )
             )
-            .border(
-                width = 1.2.dp,
-                color = if (active) tint.copy(alpha = 0.85f) else FlowColors.BorderSubtle,
-                shape = CircleShape
-            )
-            .clickable { onClick() },
+            .border(width = 1.2.dp, color = borderColor, shape = CircleShape),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = tint,
+            tint = iconTint,
             modifier = Modifier.size(21.dp)
         )
     }
@@ -693,17 +746,28 @@ private fun MonolithMiniPill(
     active: Boolean,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(GoldenSpace.radiusMd + 5.dp)
+    val bg by animateColorAsState(
+        targetValue = if (active) FlowColors.SurfaceElevated else FlowColors.SurfaceCard,
+        animationSpec = DzimbaMotion.colorSpec,
+        label = "miniPillBg"
+    )
+    val border by animateColorAsState(
+        targetValue = if (active) FlowColors.BorderGold.copy(alpha = 0.8f) else FlowColors.BorderSubtle,
+        animationSpec = DzimbaMotion.colorSpec,
+        label = "miniPillBorder"
+    )
+    val tint by animateColorAsState(
+        targetValue = if (active) FlowColors.SoapstoneGold else FlowColors.TextMuted,
+        animationSpec = DzimbaMotion.colorSpec,
+        label = "miniPillTint"
+    )
     Row(
         modifier = modifier
+            .monolithClickable(pressedScale = 0.95f, onClick = onClick)
             .clip(shape)
-            .background(if (active) FlowColors.SurfaceElevated else FlowColors.SurfaceCard)
-            .border(
-                1.dp,
-                if (active) FlowColors.BorderGold.copy(alpha = 0.8f) else FlowColors.BorderSubtle,
-                shape
-            )
-            .clickable { onClick() }
+            .background(bg)
+            .border(1.dp, border, shape)
             .padding(horizontal = 6.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
@@ -711,7 +775,7 @@ private fun MonolithMiniPill(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (active) FlowColors.SoapstoneGold else FlowColors.TextMuted,
+            tint = tint,
             modifier = Modifier.size(14.dp)
         )
         Spacer(Modifier.width(4.dp))

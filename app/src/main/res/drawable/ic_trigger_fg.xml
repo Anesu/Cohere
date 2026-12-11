@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer terracotta pulse ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#D15B38"
+        android:strokeWidth="2.4"
+        android:pathData="M54,28a26,26 0 1,0 0,52a26,26 0 1,0 0,-52z" />
+    <!-- Sculpted soapstone-gold central orb -->
+    <path
+        android:fillColor="#D9A756"
+        android:pathData="M54,35a19,19 0 1,0 0,38a19,19 0 1,0 0,-38z" />
+    <path
+        android:fillColor="#ECC882"
+        android:pathData="M54,38a16,16 0 1,0 0,32a16,16 0 1,0 0,-32z" />
+    <!-- Carved Mbira sound pillars inside orb -->
+    <path android:fillColor="#261906" android:pathData="M43,50h3.2v8h-3.2z" />
+    <path android:fillColor="#261906" android:pathData="M48.5,45h3.2v18h-3.2z" />
+    <path android:fillColor="#261906" android:pathData="M54.3,42h3.2v24h-3.2z" />
+    <path android:fillColor="#261906" android:pathData="M60,46h3.2v16h-3.2z" />
+    <!-- Mini chevron accent at bottom -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#ECC882"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M42,84 L48,80 L54,84 L60,80 L66,84" />
+</vector>

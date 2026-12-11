@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_dock_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingHorizontal="12dp"
+    android:paddingVertical="8dp">
+
+    <!-- 1. Primary Dictate Orb -->
+    <LinearLayout
+        android:id="@+id/dock_btn_dictate"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1.15"
+        android:gravity="center"
+        android:orientation="vertical">
+
+        <ImageView
+            android:id="@+id/dock_icon_dictate"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:background="@drawable/widget_orb_bg"
+            android:contentDescription="@string/shortcut_dictate_short"
+            android:padding="9dp"
+            android:src="@drawable/ic_flow_mic"
+            android:tint="@color/widget_orb_icon" />
+
+        <TextView
+            android:id="@+id/dock_label_dictate"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:maxLines="1"
+            android:text="Dictate"
+            android:textColor="@color/widget_title"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- 2. Discreet Ambient Nano -->
+    <LinearLayout
+        android:id="@+id/dock_btn_ambient"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:orientation="vertical">
+
+        <ImageView
+            android:id="@+id/dock_icon_ambient"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="@drawable/widget_btn_surface"
+            android:contentDescription="@string/shortcut_ambient_short"
+            android:padding="8dp"
+            android:src="@drawable/ic_ambient_dot"
+            android:tint="@color/widget_ambient_accent" />
+
+        <TextView
+            android:id="@+id/dock_label_ambient"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:maxLines="1"
+            android:text="Ambient"
+            android:textColor="@color/widget_text_secondary"
+            android:textSize="10sp" />
+    </LinearLayout>
+
+    <!-- 3. Voice Command Mode -->
+    <LinearLayout
+        android:id="@+id/dock_btn_command"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:orientation="vertical">
+
+        <ImageView
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="@drawable/widget_btn_surface"
+            android:contentDescription="@string/shortcut_command_short"
+            android:padding="8dp"
+            android:src="@drawable/ic_flow_spark"
+            android:tint="@color/widget_accent" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:maxLines="1"
+            android:text="Command"
+            android:textColor="@color/widget_text_secondary"
+            android:textSize="10sp" />
+    </LinearLayout>
+
+    <!-- 4. Floating Pill or Vault Quick Lock -->
+    <LinearLayout
+        android:id="@+id/dock_btn_aux"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:orientation="vertical">
+
+        <ImageView
+            android:id="@+id/dock_icon_aux"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="@drawable/widget_btn_surface"
+            android:contentDescription="@string/shortcut_overlay_short"
+            android:padding="8dp"
+            android:src="@drawable/ic_flow_bubble"
+            android:tint="@color/widget_accent" />
+
+        <TextView
+            android:id="@+id/dock_label_aux"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:maxLines="1"
+            android:text="Pill"
+            android:textColor="@color/widget_text_secondary"
+            android:textSize="10sp" />
+    </LinearLayout>
+</LinearLayout>

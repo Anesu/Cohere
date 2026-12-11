@@ -17,8 +17,10 @@ import android.os.VibratorManager
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.cohere.flow.asr.AudioCaptureEngine
+import com.cohere.flow.asr.CohereModelVariant
 import com.cohere.flow.asr.CohereOnnxEngine
 import com.cohere.flow.asr.InferenceProvider
+import com.cohere.flow.asr.ModelFamily
 import com.cohere.flow.asr.ModelManager
 import com.cohere.flow.asr.RemoteTranscribeClient
 import com.cohere.flow.asr.TranscriptMode
@@ -64,7 +66,8 @@ sealed class FlowSessionState {
         val isWhisperMode: Boolean,
         val targetAppLabel: String?,
         val lockedHandsFree: Boolean = false,
-        val isDiscreetMode: Boolean = false
+        val isDiscreetMode: Boolean = false,
+        val activeModelLabel: String = ""
     ) : FlowSessionState()
 
     data class Transcribing(
@@ -150,6 +153,7 @@ class FlowCoordinator(
 
     private var currentCommandMode = false
     private var currentDiscreetMode = false
+    private var activeSessionModel: CohereModelVariant = CohereModelVariant.NANO_Q4
     private var currentTargetTextSnapshot = ""
     private var currentActivePkg: String? = null
     private var currentActiveAppLabel: String? = null
@@ -243,19 +247,32 @@ class FlowCoordinator(
                 return@launch
             }
 
+            val isDiscreet = !commandMode && (forceDiscreet || settings.discreetBackgroundMode)
+
+            // Discreet mode always prefers Cohere Transcribe 2.0 Nano (450M) for real-time long-session efficiency
+            val sessionVariant: CohereModelVariant = if (isDiscreet && settings.inferenceProvider == InferenceProvider.ON_DEVICE) {
+                modelManager.resolvePreferredNanoVariant(settings.selectedModel) ?: settings.selectedModel
+            } else {
+                settings.selectedModel
+            }
+
             if (settings.inferenceProvider == InferenceProvider.ON_DEVICE &&
-                !modelManager.isModelInstalled(settings.selectedModel)
+                !modelManager.isModelInstalled(sessionVariant)
             ) {
                 _sessionState.value = FlowSessionState.Error(
-                    "${settings.selectedModel.displayName} is not downloaded yet."
+                    if (isDiscreet) {
+                        "Download Transcribe 2.0 Nano (450M) in Models for real-time Discreet sessions."
+                    } else {
+                        "${sessionVariant.displayName} is not downloaded yet."
+                    }
                 )
-                if (!forceDiscreet && !settings.discreetBackgroundMode) vibrateError(settings.hapticFeedback)
+                if (!isDiscreet) vibrateError(settings.hapticFeedback)
                 return@launch
             }
 
-            val isDiscreet = !commandMode && (forceDiscreet || settings.discreetBackgroundMode)
             currentCommandMode = commandMode
             currentDiscreetMode = isDiscreet
+            activeSessionModel = sessionVariant
 
             val a11y = FlowAccessibilityService.instance
             currentActivePkg = a11y?.currentPackageName
@@ -273,7 +290,7 @@ class FlowCoordinator(
             cancelStreamingWorker()
             _livePartialPreview.value = ""
 
-            // Discreet mode always streams incrementally on-device so 2–3 hour sessions stay <1 MB RAM!
+            // Discreet mode always streams incrementally on-device (using Nano 450M) so 2–3h sessions stay <1 MB RAM!
             val enableLiveStream = (settings.liveStreamingPreview || isDiscreet) &&
                 !commandMode &&
                 settings.inferenceProvider == InferenceProvider.ON_DEVICE
@@ -285,7 +302,7 @@ class FlowCoordinator(
                     for (seg in ch) {
                         try {
                             val loaded = onnxEngine.ensureLoaded(
-                                variant = settings.selectedModel,
+                                variant = sessionVariant,
                                 backend = settings.executionBackend,
                                 threads = settings.intraOpThreads
                             )
@@ -364,19 +381,24 @@ class FlowCoordinator(
                 playCue(settings.soundCues, start = true)
             }
 
+            val activeLabel = if (sessionVariant.family == ModelFamily.NANO_2_0) "Nano 450M" else "2B"
             _sessionState.value = FlowSessionState.Recording(
                 isCommandMode = commandMode,
                 isWhisperMode = settings.whisperMode,
                 targetAppLabel = currentActiveAppLabel,
-                isDiscreetMode = isDiscreet
+                isDiscreetMode = isDiscreet,
+                activeModelLabel = activeLabel
             )
             FlowTileService.requestTileRefresh(context)
             DiscreetTileService.requestTileRefresh(context)
+            FlowWidgetProvider.updateAllWidgets(context)
 
-            if (settings.inferenceProvider == InferenceProvider.ON_DEVICE && !onnxEngine.isLoaded) {
+            if (settings.inferenceProvider == InferenceProvider.ON_DEVICE &&
+                onnxEngine.activeVariant != sessionVariant
+            ) {
                 launch(Dispatchers.IO) {
                     onnxEngine.ensureLoaded(
-                        variant = settings.selectedModel,
+                        variant = sessionVariant,
                         backend = settings.executionBackend,
                         threads = settings.intraOpThreads
                     )
@@ -404,6 +426,7 @@ class FlowCoordinator(
         FlowEngineService.downgradeToIdleForeground(context)
         FlowTileService.requestTileRefresh(context)
         DiscreetTileService.requestTileRefresh(context)
+        FlowWidgetProvider.updateAllWidgets(context)
     }
 
     /**
@@ -426,6 +449,7 @@ class FlowCoordinator(
             FlowTileService.requestTileRefresh(context)
             PanicLockTileService.requestTileRefresh(context)
             DiscreetTileService.requestTileRefresh(context)
+            FlowWidgetProvider.updateAllWidgets(context)
         }
     }
 
@@ -483,10 +507,11 @@ class FlowCoordinator(
                     committedStreamChunks.toList().also { committedStreamChunks.clear() }
                 }
 
+                val sessionVariant = activeSessionModel
                 val asrResult: Result<TranscriptionResult> = when (settings.inferenceProvider) {
                     InferenceProvider.ON_DEVICE -> {
                         val loadRes = onnxEngine.ensureLoaded(
-                            variant = settings.selectedModel,
+                            variant = sessionVariant,
                             backend = settings.executionBackend,
                             threads = settings.intraOpThreads
                         )

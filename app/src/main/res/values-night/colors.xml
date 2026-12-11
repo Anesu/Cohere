@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dzimba Monolith (Dark Mode) Great Zimbabwe Widget Palette -->
+    <color name="widget_bg_start">#1D1A15</color>
+    <color name="widget_bg_end">#100E0C</color>
+    <color name="widget_border">#6B532B</color>
+    <color name="widget_btn_surface">#26221B</color>
+    <color name="widget_btn_border">#4B3C22</color>
+    <color name="widget_discreet_start">#171819</color>
+    <color name="widget_discreet_end">#101112</color>
+    <color name="widget_discreet_border">#2E3538</color>
+    <color name="widget_title">#E4B865</color>
+    <color name="widget_text_primary">#F3EDE2</color>
+    <color name="widget_text_secondary">#A69B8A</color>
+    <color name="widget_accent">#D9A756</color>
+    <color name="widget_ambient_accent">#68A5AF</color>
+    <color name="widget_terracotta">#D15B38</color>
+    <color name="widget_orb_icon">#2E1D05</color>
+</resources>

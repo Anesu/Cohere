@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Monochrome Hungwe + Chevron silhouette for One UI / Material You themed icons -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M48,27 L55,27 L60,31 L55,34 L57,44 L78,42 L68,53 L62,62 L46,62 L40,53 L30,42 L47,44 L48,33 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M45,63 L63,63 L66,68 L42,68 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M31,75 L38.6,69.5 L46.3,75 L54,69.5 L61.7,75 L69.4,69.5 L77,75" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M30,41 A25,25 0 0,0 30,61 M78,41 A25,25 0 0,1 78,61" />
+</vector>

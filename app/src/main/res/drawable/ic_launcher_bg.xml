@@ -4,18 +4,32 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Deep Great Enclosure night granite -->
+    <!-- Nocturnal Great Enclosure basalt stone -->
     <path
-        android:fillColor="#11100E"
+        android:fillColor="#0E0D0B"
         android:pathData="M0,0h108v108h-108z" />
-    <!-- Subtle carved stone medallion -->
-    <path
-        android:fillColor="#1D1A15"
-        android:pathData="M54,14a40,40 0 1,0 0,80a40,40 0 1,0 0,-80z" />
-    <!-- Aged gold inner ring -->
+
+    <!-- Subtle ashlar stone horizontal courses -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#6B532B"
-        android:strokeWidth="1.5"
-        android:pathData="M54,20a34,34 0 1,0 0,68a34,34 0 1,0 0,-68z" />
+        android:strokeColor="#1B1814"
+        android:strokeWidth="1"
+        android:pathData="M0,22h108 M0,44h108 M0,66h108 M0,88h108" />
+
+    <!-- Carved inner granite medallion -->
+    <path
+        android:fillColor="#181511"
+        android:pathData="M54,13a41,41 0 1,0 0,82a41,41 0 1,0 0,-82z" />
+
+    <!-- Concentric Conical Tower stone rings -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#4A381C"
+        android:strokeWidth="1.4"
+        android:pathData="M54,18a36,36 0 1,0 0,72a36,36 0 1,0 0,-72z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#2C2316"
+        android:strokeWidth="1.1"
+        android:pathData="M54,24a30,30 0 1,0 0,60a30,30 0 1,0 0,-60z" />
 </vector>

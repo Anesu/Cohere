@@ -136,6 +136,7 @@ class FlowViewModel : ViewModel() {
     fun updateSettings(transform: (FlowSettings) -> FlowSettings) {
         viewModelScope.launch {
             prefs.update(transform)
+            com.cohere.flow.integration.FlowWidgetProvider.updateAllWidgets(app)
         }
     }
 

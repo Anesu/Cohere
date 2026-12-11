@@ -158,13 +158,26 @@ object FlowColors {
 
 object GoldenSpace {
     const val PHI = 1.618f
+    const val PHI_INV = 0.618f
+
+    // Fibonacci spacing scale (3, 5, 8, 13, 21, 34, 55)
+    val xxs = 3.dp
     val xs = 5.dp
     val sm = 8.dp
     val md = 13.dp
     val lg = 21.dp
     val xl = 34.dp
+    val xxl = 55.dp
+
+    // Harmonized corner radii following Fibonacci ratios
+    val radiusSm = 8.dp
+    val radiusMd = 13.dp
+    val radiusLg = 21.dp
+    val radiusPill = 34.dp
+
+    // Primary-to-secondary orb ratio: 94 / 58 = 1.621 ≈ φ
     val orbPrimary = 94.dp
-    val orbSecondary = 52.dp
+    val orbSecondary = 58.dp
 }
 
 private val MonolithTypography = Typography(
@@ -172,7 +185,7 @@ private val MonolithTypography = Typography(
         fontFamily = FontFamily.Serif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 30.sp,
-        lineHeight = 36.sp,
+        lineHeight = 37.sp,
         letterSpacing = (-0.4).sp
     ),
     headlineMedium = TextStyle(
@@ -185,8 +198,8 @@ private val MonolithTypography = Typography(
     headlineSmall = TextStyle(
         fontFamily = FontFamily.Serif,
         fontWeight = FontWeight.Medium,
-        fontSize = 20.sp,
-        lineHeight = 26.sp
+        fontSize = 19.sp,
+        lineHeight = 25.sp
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -279,6 +292,19 @@ private fun buildColorScheme(p: FlowPalette) = if (p.isDark) {
 }
 
 @Composable
+private fun animateThemeColor(target: Color): Color {
+    val spec = androidx.compose.animation.core.tween<Color>(
+        durationMillis = 280,
+        easing = androidx.compose.animation.core.FastOutSlowInEasing
+    )
+    return androidx.compose.animation.animateColorAsState(
+        targetValue = target,
+        animationSpec = spec,
+        label = "themeColor"
+    ).value
+}
+
+@Composable
 fun CohereFlowTheme(
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     content: @Composable () -> Unit
@@ -288,10 +314,37 @@ fun CohereFlowTheme(
         AppThemeMode.LIGHT -> false
         AppThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    val palette = if (useDark) DarkDzimbaPalette else LightMabwePalette
-    CompositionLocalProvider(LocalFlowPalette provides palette) {
+    val target = if (useDark) DarkDzimbaPalette else LightMabwePalette
+    val animatedPalette = FlowPalette(
+        isDark = target.isDark,
+        bgObsidian = animateThemeColor(target.bgObsidian),
+        surfaceCard = animateThemeColor(target.surfaceCard),
+        surfaceElevated = animateThemeColor(target.surfaceElevated),
+        surfacePlinth = animateThemeColor(target.surfacePlinth),
+        borderSubtle = animateThemeColor(target.borderSubtle),
+        borderGold = animateThemeColor(target.borderGold),
+        soapstoneGold = animateThemeColor(target.soapstoneGold),
+        sunlitOchre = animateThemeColor(target.sunlitOchre),
+        agedBronze = animateThemeColor(target.agedBronze),
+        terracottaPulse = animateThemeColor(target.terracottaPulse),
+        terracottaDeep = animateThemeColor(target.terracottaDeep),
+        malachiteReady = animateThemeColor(target.malachiteReady),
+        malachiteDeep = animateThemeColor(target.malachiteDeep),
+        zambeziMist = animateThemeColor(target.zambeziMist),
+        mbiraViolet = animateThemeColor(target.mbiraViolet),
+        textPrimary = animateThemeColor(target.textPrimary),
+        textSecondary = animateThemeColor(target.textSecondary),
+        textMuted = animateThemeColor(target.textMuted),
+        onAccent = animateThemeColor(target.onAccent),
+        masonryBase = animateThemeColor(target.masonryBase),
+        masonrySeam = animateThemeColor(target.masonrySeam),
+        masonryHighlight = animateThemeColor(target.masonryHighlight),
+        masonryBlockLight = animateThemeColor(target.masonryBlockLight),
+        masonryBlockDark = animateThemeColor(target.masonryBlockDark)
+    )
+    CompositionLocalProvider(LocalFlowPalette provides animatedPalette) {
         MaterialTheme(
-            colorScheme = buildColorScheme(palette),
+            colorScheme = buildColorScheme(animatedPalette),
             typography = MonolithTypography,
             content = content
         )

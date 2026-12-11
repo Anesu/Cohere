@@ -2,6 +2,7 @@ package com.cohere.flow.ui.screens
 
 import android.media.MediaPlayer
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -165,13 +166,13 @@ fun HistoryScreen(viewModel: FlowViewModel) {
                 Text(
                     text = "History",
                     style = MaterialTheme.typography.headlineMedium,
-                    color = FlowColors.TextPrimary
+                    color = FlowColors.SoapstoneGold
                 )
                 if (vaultReady) {
                     Spacer(Modifier.width(GoldenSpace.sm))
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(GoldenSpace.radiusSm))
                             .background(FlowColors.MalachiteDeep.copy(alpha = 0.65f))
                             .padding(horizontal = 7.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -198,19 +199,21 @@ fun HistoryScreen(viewModel: FlowViewModel) {
             }
         }
 
-        OutlinedTextField(
-            value = query,
-            onValueChange = { viewModel.setSearchQuery(it) },
-            leadingIcon = { Icon(Icons.Rounded.Search, null, tint = FlowColors.SoapstoneGold) },
-            placeholder = { Text("Search...", color = FlowColors.TextMuted) },
-            singleLine = true,
-            shape = RoundedCornerShape(GoldenSpace.lg),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = FlowColors.SoapstoneGold,
-                unfocusedBorderColor = FlowColors.BorderSubtle
-            ),
-            modifier = Modifier.fillMaxWidth()
-        )
+        AnimatedVisibility(visible = entries.isNotEmpty() || query.isNotBlank()) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { viewModel.setSearchQuery(it) },
+                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = FlowColors.SoapstoneGold) },
+                placeholder = { Text("Search...", color = FlowColors.TextMuted) },
+                singleLine = true,
+                shape = RoundedCornerShape(GoldenSpace.radiusLg),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = FlowColors.SoapstoneGold,
+                    unfocusedBorderColor = FlowColors.BorderSubtle
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
         if (entries.isEmpty()) {
             StoneCard(modifier = Modifier.fillMaxWidth()) {
@@ -241,7 +244,11 @@ fun HistoryScreen(viewModel: FlowViewModel) {
                     val timestamps = remember(entry.wordTimestampsJson) { entry.parsedWordTimestamps() }
 
                     StoneCard(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateContentSize(
+                                animationSpec = com.cohere.flow.ui.components.DzimbaMotion.gentleSpring()
+                            ),
                         highlighted = isExpanded,
                         accentBorder = FlowColors.BorderGold,
                         onClick = { expandedId = if (isExpanded) null else entry.id }

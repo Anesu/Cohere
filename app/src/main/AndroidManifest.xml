@@ -88,8 +88,10 @@
                 <action android:name="com.cohere.flow.ACTION_TOGGLE_DICTATION" />
                 <action android:name="com.cohere.flow.ACTION_START_DICTATION" />
                 <action android:name="com.cohere.flow.ACTION_STOP_DICTATION" />
+                <action android:name="com.cohere.flow.ACTION_TOGGLE_DISCREET" />
                 <action android:name="com.cohere.flow.ACTION_COMMAND_MODE" />
                 <action android:name="com.cohere.flow.ACTION_TOGGLE_OVERLAY" />
+                <action android:name="com.cohere.flow.ACTION_QUICK_LOCK" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
@@ -270,7 +272,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- 11. Home / Lock Screen Quick Dictate Widget -->
+        <!-- 11. Home / Lock Screen Widget Suite (5 Great Zimbabwe Widgets) -->
         <receiver
             android:name=".integration.FlowWidgetProvider"
             android:exported="true"
@@ -281,6 +283,54 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/flow_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".integration.OrbWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_orb_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/orb_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".integration.DiscreetWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_discreet_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/discreet_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".integration.CommandDockWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_dock_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/dock_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".integration.RecentNotesWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_notes_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/notes_widget_info" />
         </receiver>
 
     </application>

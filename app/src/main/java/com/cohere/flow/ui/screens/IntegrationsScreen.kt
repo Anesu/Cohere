@@ -63,6 +63,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -86,6 +87,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.cohere.flow.asr.CohereModelVariant
+import com.cohere.flow.asr.ModelFamily
+import com.cohere.flow.asr.ModelManager
 import com.cohere.flow.data.FlowSettings
 import com.cohere.flow.data.HardwareTriggerMode
 import com.cohere.flow.integration.FlowAccessibilityService
@@ -95,6 +99,7 @@ import com.cohere.flow.ui.FlowViewModel
 import com.cohere.flow.ui.components.CategorySheetRow
 import com.cohere.flow.ui.components.ChevronFriezeDivider
 import com.cohere.flow.ui.components.CompactToggleRow
+import com.cohere.flow.ui.components.DzimbaIcons
 import com.cohere.flow.ui.components.PresetMonolithCard
 import com.cohere.flow.ui.components.StoneCard
 import com.cohere.flow.ui.theme.AppThemeMode
@@ -116,11 +121,14 @@ fun IntegrationsScreen(
     viewModel: FlowViewModel,
     onRequestMicPermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
+    onOpenSetupWizard: () -> Unit = {},
     onVerifyBiometric: (onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit = { ok, _ -> ok() }
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
     val session by viewModel.sessionState.collectAsState()
+    val installedModels by viewModel.installedModels.collectAsState()
+    val downloads by viewModel.downloads.collectAsState()
     val a11yConnected by FlowAccessibilityService.isConnected.collectAsState()
 
     val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -178,26 +186,17 @@ fun IntegrationsScreen(
             .padding(horizontal = GoldenSpace.lg, vertical = GoldenSpace.md),
         verticalArrangement = Arrangement.spacedBy(GoldenSpace.md)
     ) {
-        ChevronFriezeDivider(height = 14.dp)
-
-        // Header + 3-Way Theme Switcher (System | Dzimba Dark | Mabwe Light)
+        // Unified Serif Gold Header + 3-Way Theme Switcher (Auto | Dark | Light)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column {
-                Text(
-                    text = "S26 ULTRA",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = FlowColors.SoapstoneGold
-                )
-                Text(
-                    text = "Settings",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = FlowColors.TextPrimary
-                )
-            }
+            Text(
+                text = "Settings",
+                style = MaterialTheme.typography.headlineMedium,
+                color = FlowColors.SoapstoneGold
+            )
 
             ThemeModePillSwitcher(
                 selected = settings.themeMode,
@@ -214,7 +213,7 @@ fun IntegrationsScreen(
                 modifier = Modifier.weight(1f),
                 title = "Standard",
                 tagline = "Balanced",
-                icon = Icons.Rounded.Mic,
+                icon = DzimbaIcons.Studio,
                 selected = activePreset == "standard",
                 accentColor = FlowColors.SoapstoneGold
             ) {
@@ -233,7 +232,7 @@ fun IntegrationsScreen(
                 modifier = Modifier.weight(1f),
                 title = "Fortress",
                 tagline = "Locked vault",
-                icon = Icons.Rounded.Shield,
+                icon = DzimbaIcons.VaultShield,
                 selected = activePreset == "fortress",
                 accentColor = FlowColors.MalachiteReady
             ) {
@@ -262,8 +261,8 @@ fun IntegrationsScreen(
             PresetMonolithCard(
                 modifier = Modifier.weight(1f),
                 title = "Discreet",
-                tagline = "Ambient 2h+",
-                icon = Icons.Rounded.Hearing,
+                tagline = "Nano · 3h",
+                icon = DzimbaIcons.AmbientWave,
                 selected = activePreset == "discreet",
                 accentColor = FlowColors.ZambeziMist
             ) {
@@ -276,60 +275,63 @@ fun IntegrationsScreen(
             }
         }
 
-        // Compact Single-Bar System Health Strip (replaces bulky 2x2 grid!)
-        StoneCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                HealthDotChip(
-                    label = "Mic",
-                    active = hasMic,
-                    onClick = { if (hasMic) onRequestNotificationPermission() else onRequestMicPermission() }
-                )
-                HealthDotChip(
-                    label = "Pill",
-                    active = hasOverlay && FlowEngineService.isOverlayVisible,
-                    onClick = {
-                        if (!hasOverlay) {
-                            context.startActivity(
-                                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
-                            )
-                        } else if (!FlowEngineService.isRunning) {
-                            viewModel.startKeepWarmService(context)
-                        } else {
-                            FlowEngineService.toggleOverlay(context)
-                        }
-                    }
-                )
-                HealthDotChip(
-                    label = "Injector",
-                    active = a11yConnected,
-                    onClick = { activeSheet = SettingsSheet.ACCESSIBILITY_UNLOCK }
-                )
-                HealthDotChip(
-                    label = "16GB",
-                    active = batteryUnrestricted,
-                    onClick = {
-                        if (!batteryUnrestricted) {
-                            runCatching {
+        // Show compact System Health Quick-Fix bar ONLY when a permission or service needs attention
+        val needsQuickFix = !hasMic || !hasOverlay || !a11yConnected || !batteryUnrestricted
+        AnimatedVisibility(visible = needsQuickFix) {
+            StoneCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    HealthDotChip(
+                        label = "Mic",
+                        active = hasMic,
+                        onClick = { if (hasMic) onRequestNotificationPermission() else onRequestMicPermission() }
+                    )
+                    HealthDotChip(
+                        label = "Pill",
+                        active = hasOverlay && FlowEngineService.isOverlayVisible,
+                        onClick = {
+                            if (!hasOverlay) {
                                 context.startActivity(
-                                    Intent(
-                                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                        Uri.parse("package:${context.packageName}")
-                                    )
+                                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
                                 )
+                            } else if (!FlowEngineService.isRunning) {
+                                viewModel.startKeepWarmService(context)
+                            } else {
+                                FlowEngineService.toggleOverlay(context)
                             }
-                        } else {
-                            viewModel.startKeepWarmService(context)
                         }
-                    }
-                )
+                    )
+                    HealthDotChip(
+                        label = "Injector",
+                        active = a11yConnected,
+                        onClick = { activeSheet = SettingsSheet.ACCESSIBILITY_UNLOCK }
+                    )
+                    HealthDotChip(
+                        label = "Battery",
+                        active = batteryUnrestricted,
+                        onClick = {
+                            if (!batteryUnrestricted) {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(
+                                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                            Uri.parse("package:${context.packageName}")
+                                        )
+                                    )
+                                }
+                            } else {
+                                viewModel.startKeepWarmService(context)
+                            }
+                        }
+                    )
+                }
             }
         }
 
-        // Progressive Disclosure: 5 Clean Single-Line Category Cards -> Modal Bottom Sheets
+        // Progressive Disclosure: Clean Single-Line Category Cards -> Modal Bottom Sheets
         val vaultSummary = buildString {
             append(if (settings.biometricLockEnabled) "Fingerprint · " else "Unlocked · ")
             append(if (settings.clipboardAutoClearSec > 0) "${settings.clipboardAutoClearSec}s clip" else "Clip off")
@@ -339,7 +341,7 @@ fun IntegrationsScreen(
             title = "Security & Privacy Vault",
             subtitle = vaultSummary,
             badge = if (settings.biometricLockEnabled) "Locked" else "AES-256",
-            icon = Icons.Rounded.Security,
+            icon = DzimbaIcons.VaultShield,
             accentColor = if (settings.biometricLockEnabled) FlowColors.MalachiteReady else FlowColors.SoapstoneGold,
             onClick = {
                 biometricNotice = null
@@ -348,19 +350,21 @@ fun IntegrationsScreen(
         )
 
         val isDiscreetRecording = (session as? FlowSessionState.Recording)?.isDiscreetMode == true
+        val resolvedNano = ModelManager.selectDiscreetNanoVariant(settings.selectedModel, installedModels)
         CategorySheetRow(
             title = "Discreet Background Mode",
-            subtitle = if (settings.discreetBackgroundMode || isDiscreetRecording) {
-                "Silent notif · Hidden pill · Up to 3h stream"
+            subtitle = if (resolvedNano != null) {
+                "Auto-Nano (450M) · Silent notif · Up to 3h stream"
             } else {
-                "Sermons, lectures & silent ambient capture"
+                "Sermons & lectures · Download Nano for real-time"
             },
             badge = when {
                 isDiscreetRecording -> "Active"
-                settings.discreetBackgroundMode -> "On"
-                else -> "Off"
+                settings.discreetBackgroundMode -> "Nano"
+                resolvedNano != null -> "Ready"
+                else -> "Get Nano"
             },
-            icon = Icons.Rounded.Hearing,
+            icon = DzimbaIcons.AmbientWave,
             accentColor = FlowColors.ZambeziMist,
             onClick = { activeSheet = SettingsSheet.DISCREET }
         )
@@ -369,7 +373,7 @@ fun IntegrationsScreen(
             title = "Floating Pill & Appearance",
             subtitle = "Size ${(settings.overlayScale * 100).toInt()}% · Active ${(settings.overlayOpacity * 100).toInt()}% · Ghost ${(settings.overlayIdleOpacity * 100).toInt()}%",
             badge = "${(settings.overlayScale * 100).toInt()}%",
-            icon = Icons.Rounded.AspectRatio,
+            icon = DzimbaIcons.FloatingPill,
             accentColor = FlowColors.SoapstoneGold,
             onClick = { activeSheet = SettingsSheet.PILL }
         )
@@ -385,7 +389,7 @@ fun IntegrationsScreen(
             title = "S26 Keys, S Pen & Voice IME",
             subtitle = "Side Button, Volume PTT, Haptics & Automation",
             badge = triggerBadge,
-            icon = Icons.Rounded.PowerSettingsNew,
+            icon = DzimbaIcons.HardwareKey,
             accentColor = FlowColors.SoapstoneGold,
             onClick = { activeSheet = SettingsSheet.TRIGGERS }
         )
@@ -394,9 +398,19 @@ fun IntegrationsScreen(
             title = "Model Storage Vault",
             subtitle = if (hasSharedVault) "Internal storage > Models > Cohere" else "Private app folder (tap to persist)",
             badge = if (hasSharedVault) "Shared" else "Private",
-            icon = Icons.Rounded.FolderOpen,
+            icon = DzimbaIcons.StorageVault,
             accentColor = if (hasSharedVault) FlowColors.MalachiteReady else FlowColors.SoapstoneGold,
             onClick = { activeSheet = SettingsSheet.STORAGE }
+        )
+
+        val coreGrantedCount = listOf(hasMic, hasSharedVault, hasOverlay, batteryUnrestricted).count { it }
+        CategorySheetRow(
+            title = "S26 Ultra Setup Wizard",
+            subtitle = "Storage, Battery, Overlay, Mic & Accessibility checklist",
+            badge = "$coreGrantedCount/4 Core",
+            icon = DzimbaIcons.SetupCompass,
+            accentColor = if (coreGrantedCount == 4) FlowColors.MalachiteReady else FlowColors.SoapstoneGold,
+            onClick = onOpenSetupWizard
         )
 
         Spacer(Modifier.height(GoldenSpace.sm))
@@ -442,6 +456,8 @@ fun IntegrationsScreen(
                     SettingsSheet.DISCREET -> DiscreetSheetContent(
                         settings = settings,
                         isRecordingDiscreet = (session as? FlowSessionState.Recording)?.isDiscreetMode == true,
+                        installedModels = installedModels,
+                        downloads = downloads,
                         viewModel = viewModel,
                         onClose = { activeSheet = null }
                     )
@@ -685,29 +701,95 @@ private fun VaultSheetContent(
 private fun DiscreetSheetContent(
     settings: FlowSettings,
     isRecordingDiscreet: Boolean,
+    installedModels: Set<CohereModelVariant>,
+    downloads: Map<CohereModelVariant, com.cohere.flow.asr.ModelDownloadProgress>,
     viewModel: FlowViewModel,
     onClose: () -> Unit
 ) {
+    val resolvedNano = ModelManager.selectDiscreetNanoVariant(settings.selectedModel, installedModels)
+    val nanoDownload = downloads[CohereModelVariant.NANO_Q4]
+
     Text("Discreet Background Mode", style = MaterialTheme.typography.headlineSmall, color = FlowColors.TextPrimary)
     Text(
-        text = "Built for long sermons, lectures, or meetings. Minimizes Cohere's notification (no status-bar icon), hides the Floating Pill, mutes haptics/chimes, and streams up to 3 hours in <1 MB RAM directly to encrypted History.",
+        text = "Built for long sermons, lectures, or meetings. Automatically routes to Cohere Transcribe 2.0 Nano (450M) for cool, real-time streaming up to 3 hours in <1 MB RAM — with a minimized silent notification, hidden pill, and muted chimes.",
         style = MaterialTheme.typography.bodySmall,
         color = FlowColors.TextSecondary
     )
+
+    // Auto-Nano Real-Time Engine Card
+    StoneCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(if (resolvedNano != null) FlowColors.MalachiteReady else FlowColors.SoapstoneGold)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (resolvedNano != null) "Real-Time Engine: ${resolvedNano.displayName}" else "Nano (450M) Recommended",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = FlowColors.TextPrimary
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = if (resolvedNano != null) {
+                "Even if 2B is your daily model, Discreet sessions automatically switch to Nano (450M) so continuous transcription stays instant and battery-light."
+            } else {
+                "Download Nano Q4 (~545 MB) so long Discreet sessions transcribe in real time with minimal battery drain."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = FlowColors.TextSecondary
+        )
+        if (resolvedNano == null) {
+            Spacer(Modifier.height(GoldenSpace.sm))
+            if (nanoDownload?.isDownloading == true) {
+                LinearProgressIndicator(
+                    progress = { nanoDownload.fraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = FlowColors.SoapstoneGold,
+                    trackColor = FlowColors.BgObsidian
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Downloading Nano Q4… ${(nanoDownload.fraction * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FlowColors.SunlitOchre
+                )
+            } else {
+                OutlinedButton(
+                    onClick = { viewModel.downloadModel(CohereModelVariant.NANO_Q4) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Download Nano Q4 (545 MB)", color = FlowColors.SoapstoneGold)
+                }
+            }
+        }
+    }
 
     CompactToggleRow(
         title = "Default to Discreet Mode",
         checked = settings.discreetBackgroundMode,
         onCheckedChange = { v -> viewModel.updateSettings { it.copy(discreetBackgroundMode = v) } },
-        icon = Icons.Rounded.Hearing,
-        hint = "Applies minimized silent notification & auto-hidden pill whenever recording starts."
+        icon = DzimbaIcons.AmbientWave,
+        hint = "Applies minimized silent notification, Nano 450M routing & auto-hidden pill whenever recording starts."
     )
 
     StoneCard(modifier = Modifier.fillMaxWidth()) {
-        Text("Quick Settings Shortcut", style = MaterialTheme.typography.titleSmall, color = FlowColors.SoapstoneGold)
+        Text("Quick Settings & Home Widget", style = MaterialTheme.typography.titleSmall, color = FlowColors.SoapstoneGold)
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "Add the 'Ambient Notes' tile to your One UI Quick Settings shade to start or stop a silent background session in one swipe.",
+            text = "Add the 'Ambient Notes' Quick Settings tile or Home Screen widget to start/stop a silent Nano session in one tap.",
             style = MaterialTheme.typography.bodySmall,
             color = FlowColors.TextSecondary
         )
@@ -724,7 +806,7 @@ private fun DiscreetSheetContent(
             contentColor = FlowColors.OnAccent
         )
     ) {
-        Text(if (isRecordingDiscreet) "Stop & Save Ambient Notes" else "Start Discreet Session Now")
+        Text(if (isRecordingDiscreet) "Stop & Save Ambient Notes" else "Start Discreet Nano Session")
     }
 }
 

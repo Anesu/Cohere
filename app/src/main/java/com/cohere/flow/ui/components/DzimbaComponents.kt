@@ -1,6 +1,17 @@
 package com.cohere.flow.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -9,6 +20,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +37,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -50,6 +63,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,6 +75,50 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sin
+
+/**
+ * Shared 120 Hz spring & motion language for Great Zimbabwe Monolith surfaces:
+ * weighty, calm, zero-overshoot stone physics.
+ */
+object DzimbaMotion {
+    fun <T> snappySpring() = spring<T>(
+        dampingRatio = 0.82f,
+        stiffness = Spring.StiffnessMedium
+    )
+
+    fun <T> gentleSpring() = spring<T>(
+        dampingRatio = 0.88f,
+        stiffness = Spring.StiffnessMediumLow
+    )
+
+    val colorSpec = tween<Color>(durationMillis = 220, easing = FastOutSlowInEasing)
+}
+
+/**
+ * Tactile stone-press scale modifier: subtly depresses (1.0 -> 0.968) with spring rebound on touch.
+ */
+fun Modifier.monolithClickable(
+    pressedScale: Float = 0.968f,
+    onClick: () -> Unit
+): Modifier = composed {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) pressedScale else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "monolithPress"
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(
+            interactionSource = interactionSource,
+            indication = androidx.compose.foundation.LocalIndication.current,
+            onClick = onClick
+        )
+}
 
 /**
  * Theme-aware procedural Great Zimbabwe ashlar masonry texture:
@@ -225,7 +283,8 @@ fun ZimbabweBirdCrest(
 }
 
 /**
- * Concept A's signature Multi-Cluster Symmetrical Golden Mbira Waveform (29 fine tapered tines).
+ * Concept A's signature Multi-Cluster Symmetrical Golden Mbira Waveform (29 fine tapered tines)
+ * with smooth accent transitions and subtle idle harmonic breathing.
  */
 @Composable
 fun MbiraWaveform(
@@ -234,13 +293,34 @@ fun MbiraWaveform(
     isActive: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val animatedAccent by animateColorAsState(
+        targetValue = accentColor,
+        animationSpec = DzimbaMotion.colorSpec,
+        label = "mbiraAccent"
+    )
     val sunlit = FlowColors.SunlitOchre
     val bronze = FlowColors.AgedBronze
-    val brush = remember(accentColor, sunlit, bronze) {
+    val brush = remember(animatedAccent, sunlit, bronze) {
         Brush.verticalGradient(
-            listOf(sunlit, accentColor, bronze)
+            listOf(sunlit, animatedAccent, bronze)
         )
     }
+    val infiniteTransition = rememberInfiniteTransition(label = "mbiraIdle")
+    val idlePhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "mbiraPhase"
+    )
+    val activeWeight by animateFloatAsState(
+        targetValue = if (isActive) 1f else 0f,
+        animationSpec = DzimbaMotion.gentleSpring(),
+        label = "mbiraActive"
+    )
+
     Canvas(modifier = modifier) {
         val count = 29
         val slotW = size.width / count
@@ -251,27 +331,30 @@ fun MbiraWaveform(
 
         for (i in 0 until count) {
             val norm = (i - mid) / mid // -1..1
-            // Multi-cluster harmonic envelope (3 rhythmic peaks like Concept A!)
             val outerFade = (1f - norm * norm).coerceIn(0.08f, 1f)
             val cluster = 0.55f + 0.45f * abs(sin(norm * 2.75f * PI).toFloat())
             val srcIdx = ((i.toFloat() / count) * bars.size).toInt().coerceIn(0, maxSrcIdx)
-            val live = if (isActive && bars.isNotEmpty()) (0.28f + bars[srcIdx] * 0.72f) else 0.42f
-            val amp = (outerFade * cluster * live).coerceIn(0.08f, 1f)
+            val idleWave = 0.36f + 0.09f * sin(idlePhase + norm * 3.2f)
+            val liveWave = if (bars.isNotEmpty()) (0.28f + bars[srcIdx] * 0.72f) else 0.42f
+            val level = idleWave * (1f - activeWeight) + liveWave * activeWeight
+            val amp = (outerFade * cluster * level).coerceIn(0.08f, 1f)
             val barH = max(5f, size.height * amp * 0.92f)
             val x = i * slotW + (slotW - barW) / 2f
+            val alpha = (0.36f + outerFade * 0.38f) + activeWeight * 0.22f
             drawRoundRect(
                 brush = brush,
                 topLeft = Offset(x, centerY - barH / 2f),
                 size = Size(barW, barH),
                 cornerRadius = CornerRadius(barW / 2f, barW / 2f),
-                alpha = if (isActive) (0.55f + outerFade * 0.45f) else (0.35f + outerFade * 0.40f)
+                alpha = alpha.coerceIn(0f, 1f)
             )
         }
     }
 }
 
 /**
- * Dressed Granite Stone card with optional ashlar masonry texture.
+ * Dressed Granite Stone card with optional ashlar masonry texture, animated gold highlight,
+ * and tactile spring press when clickable.
  */
 @Composable
 fun StoneCard(
@@ -282,26 +365,30 @@ fun StoneCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(GoldenSpace.lg)
-    val borderColor = if (highlighted) accentBorder.copy(alpha = 0.75f) else FlowColors.BorderSubtle
+    val shape = RoundedCornerShape(GoldenSpace.radiusLg)
+    val borderColor by animateColorAsState(
+        targetValue = if (highlighted) accentBorder.copy(alpha = 0.78f) else FlowColors.BorderSubtle,
+        animationSpec = DzimbaMotion.colorSpec,
+        label = "stoneCardBorder"
+    )
     val borderWidth = if (highlighted) 1.4.dp else 1.dp
 
     Column(
         modifier = modifier
+            .then(if (onClick != null) Modifier.monolithClickable(onClick = onClick) else Modifier)
             .clip(shape)
             .then(
                 if (withMasonry) Modifier.graniteMasonryBackground()
                 else Modifier.background(FlowColors.SurfaceCard)
             )
             .border(borderWidth, borderColor, shape)
-            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
             .padding(GoldenSpace.md),
         content = content
     )
 }
 
 /**
- * Companion Sheet Segmented 16 GB RAM Meter Bar (gold active blocks + sage headroom + recessed slots).
+ * Companion Sheet Segmented 16 GB RAM Meter Bar with smooth color glide across segments.
  */
 @Composable
 fun SegmentedRamBar(
@@ -322,11 +409,16 @@ fun SegmentedRamBar(
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         for (i in 1..segments) {
-            val fill = when {
+            val targetFill = when {
                 i <= goldSegments -> FlowColors.SoapstoneGold
                 i <= sageSegments -> FlowColors.MalachiteReady.copy(alpha = 0.75f)
                 else -> FlowColors.SurfaceElevated
             }
+            val fill by animateColorAsState(
+                targetValue = targetFill,
+                animationSpec = tween(durationMillis = 200 + i * 18, easing = FastOutSlowInEasing),
+                label = "ramSeg$i"
+            )
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -339,7 +431,7 @@ fun SegmentedRamBar(
 }
 
 /**
- * Progressive Disclosure Accordion matching the Companion Sheet's thin gold right-chevron rows.
+ * Progressive Disclosure Accordion with rotating chevron spring & smooth vertical reveal.
  */
 @Composable
 fun DisclosureSection(
@@ -351,20 +443,30 @@ fun DisclosureSection(
     content: @Composable ColumnScope.() -> Unit
 ) {
     var expanded by remember { mutableStateOf(initiallyExpanded) }
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(GoldenSpace.radiusMd + 3.dp)
+    val borderColor by animateColorAsState(
+        targetValue = if (expanded) FlowColors.BorderGold else FlowColors.BorderSubtle,
+        animationSpec = DzimbaMotion.colorSpec,
+        label = "disclosureBorder"
+    )
+    val chevronAngle by animateFloatAsState(
+        targetValue = if (expanded) 90f else 0f,
+        animationSpec = DzimbaMotion.snappySpring(),
+        label = "disclosureChevron"
+    )
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(FlowColors.SurfaceCard)
-            .border(1.dp, if (expanded) FlowColors.BorderGold else FlowColors.BorderSubtle, shape)
+            .border(1.dp, borderColor, shape)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable { expanded = !expanded }
-                .padding(horizontal = GoldenSpace.md, vertical = 14.dp),
+                .padding(horizontal = GoldenSpace.md, vertical = GoldenSpace.md),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -393,25 +495,27 @@ fun DisclosureSection(
                         style = MaterialTheme.typography.labelSmall,
                         color = FlowColors.SoapstoneGold,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(GoldenSpace.radiusSm))
                             .background(FlowColors.SurfaceElevated)
-                            .padding(horizontal = GoldenSpace.sm, vertical = 3.dp)
+                            .padding(horizontal = GoldenSpace.sm, vertical = GoldenSpace.xxs)
                     )
                     Spacer(Modifier.width(GoldenSpace.xs))
                 }
                 Icon(
-                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ChevronRight,
+                    imageVector = Icons.Rounded.ChevronRight,
                     contentDescription = if (expanded) "Collapse" else "Expand",
                     tint = FlowColors.SoapstoneGold.copy(alpha = 0.85f),
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier
+                        .size(18.dp)
+                        .graphicsLayer { rotationZ = chevronAngle }
                 )
             }
         }
 
         AnimatedVisibility(
             visible = expanded,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut()
+            enter = expandVertically(animationSpec = DzimbaMotion.gentleSpring()) + fadeIn(tween(180)),
+            exit = shrinkVertically(animationSpec = DzimbaMotion.gentleSpring()) + fadeOut(tween(140))
         ) {
             Column(
                 modifier = Modifier
@@ -436,6 +540,11 @@ fun CompactToggleRow(
     hint: String? = null
 ) {
     var showHint by remember { mutableStateOf(false) }
+    val iconTint by animateColorAsState(
+        targetValue = if (checked) FlowColors.SoapstoneGold else FlowColors.TextMuted,
+        animationSpec = DzimbaMotion.colorSpec,
+        label = "toggleIconTint"
+    )
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -453,7 +562,7 @@ fun CompactToggleRow(
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = if (checked) FlowColors.SoapstoneGold else FlowColors.TextMuted,
+                        tint = iconTint,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(GoldenSpace.sm))
@@ -489,7 +598,11 @@ fun CompactToggleRow(
                 )
             )
         }
-        AnimatedVisibility(visible = showHint && hint != null) {
+        AnimatedVisibility(
+            visible = showHint && hint != null,
+            enter = expandVertically(animationSpec = DzimbaMotion.gentleSpring()) + fadeIn(tween(160)),
+            exit = shrinkVertically(animationSpec = DzimbaMotion.gentleSpring()) + fadeOut(tween(120))
+        ) {
             Text(
                 text = hint.orEmpty(),
                 style = MaterialTheme.typography.bodySmall,
@@ -501,7 +614,7 @@ fun CompactToggleRow(
 }
 
 /**
- * Minimal Category Row for bottom-sheet progressive disclosure (Icon + Title + 1-line summary + badge + chevron).
+ * Minimal Category Row for bottom-sheet progressive disclosure with tactile press spring.
  */
 @Composable
 fun CategorySheetRow(
@@ -512,15 +625,15 @@ fun CategorySheetRow(
     accentColor: Color = FlowColors.SoapstoneGold,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(GoldenSpace.radiusMd + 3.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .monolithClickable(onClick = onClick)
             .clip(shape)
             .background(FlowColors.SurfaceCard)
             .border(1.dp, FlowColors.BorderSubtle, shape)
-            .clickable { onClick() }
-            .padding(horizontal = GoldenSpace.md, vertical = 14.dp),
+            .padding(horizontal = GoldenSpace.md, vertical = GoldenSpace.md),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -568,9 +681,9 @@ fun CategorySheetRow(
                     style = MaterialTheme.typography.labelSmall,
                     color = accentColor,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(GoldenSpace.radiusSm))
                         .background(FlowColors.SurfaceElevated)
-                        .padding(horizontal = GoldenSpace.sm, vertical = 3.dp)
+                        .padding(horizontal = GoldenSpace.sm, vertical = GoldenSpace.xxs)
                 )
                 Spacer(Modifier.width(GoldenSpace.xs))
             }
@@ -585,7 +698,7 @@ fun CategorySheetRow(
 }
 
 /**
- * 1-Tap Quick Preset Card (Standard / Fortress / Discreet) for calm top-level settings control.
+ * 1-Tap Quick Preset Card (Standard / Fortress / Discreet) with tactile press & smooth selection glide.
  */
 @Composable
 fun PresetMonolithCard(
@@ -597,25 +710,41 @@ fun PresetMonolithCard(
     accentColor: Color = FlowColors.SoapstoneGold,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(GoldenSpace.radiusMd + 3.dp)
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) FlowColors.SurfacePlinth else FlowColors.SurfaceCard,
+        animationSpec = DzimbaMotion.colorSpec,
+        label = "presetBg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) accentColor.copy(alpha = 0.85f) else FlowColors.BorderSubtle,
+        animationSpec = DzimbaMotion.colorSpec,
+        label = "presetBorder"
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (selected) accentColor else FlowColors.TextSecondary,
+        animationSpec = DzimbaMotion.colorSpec,
+        label = "presetIcon"
+    )
+
     Column(
         modifier = modifier
+            .monolithClickable(pressedScale = 0.955f, onClick = onClick)
             .clip(shape)
-            .background(if (selected) FlowColors.SurfacePlinth else FlowColors.SurfaceCard)
+            .background(bgColor)
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) accentColor.copy(alpha = 0.85f) else FlowColors.BorderSubtle,
+                color = borderColor,
                 shape = shape
             )
-            .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 12.dp),
+            .padding(horizontal = GoldenSpace.sm, vertical = GoldenSpace.md),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(GoldenSpace.xs)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = title,
-            tint = if (selected) accentColor else FlowColors.TextSecondary,
+            tint = iconTint,
             modifier = Modifier.size(20.dp)
         )
         Text(
@@ -643,13 +772,13 @@ fun StoneDotMeter(
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(GoldenSpace.xs)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = FlowColors.TextSecondary,
-            modifier = Modifier.width(56.dp)
+            modifier = Modifier.width(55.dp)
         )
         for (i in 1..total) {
             Box(

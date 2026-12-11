@@ -87,6 +87,7 @@ data class FlowSettings(
     val liveStreamingPreview: Boolean = true,       // Incremental VAD chunking + live partial captions
     val discreetBackgroundMode: Boolean = false,    // Minimized silent notif, auto-hidden pill, 2h+ lecture streaming
     val themeMode: com.cohere.flow.ui.theme.AppThemeMode = com.cohere.flow.ui.theme.AppThemeMode.SYSTEM,
+    val onboardingCompleted: Boolean = false,       // Upfront S26 Ultra permissions & setup wizard completed
     val allowExternalAutomation: Boolean = false,   // Gates exported BroadcastReceiver against rogue apps
 
     // Optional Cloud / Self-Hosted vLLM & LLM Post-Editor (API keys stored AES-256-GCM encrypted)
@@ -159,6 +160,7 @@ class FlowPreferences(
         val LIVE_STREAMING_PREVIEW = booleanPreferencesKey("live_streaming_preview")
         val DISCREET_BACKGROUND_MODE = booleanPreferencesKey("discreet_background_mode")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val ALLOW_EXTERNAL_AUTOMATION = booleanPreferencesKey("allow_external_automation")
 
         val REMOTE_API_KEY = stringPreferencesKey("remote_api_key")
@@ -215,6 +217,7 @@ class FlowPreferences(
             liveStreamingPreview = p[Keys.LIVE_STREAMING_PREVIEW] ?: true,
             discreetBackgroundMode = p[Keys.DISCREET_BACKGROUND_MODE] ?: false,
             themeMode = com.cohere.flow.ui.theme.AppThemeMode.fromId(p[Keys.THEME_MODE] ?: com.cohere.flow.ui.theme.AppThemeMode.SYSTEM.id),
+            onboardingCompleted = p[Keys.ONBOARDING_COMPLETED] ?: false,
             allowExternalAutomation = p[Keys.ALLOW_EXTERNAL_AUTOMATION] ?: false,
             remoteApiKey = vaultCrypto.decryptString(p[Keys.REMOTE_API_KEY] ?: ""),
             remoteEndpointUrl = p[Keys.REMOTE_ENDPOINT] ?: "",
@@ -274,6 +277,7 @@ class FlowPreferences(
             p[Keys.LIVE_STREAMING_PREVIEW] = updated.liveStreamingPreview
             p[Keys.DISCREET_BACKGROUND_MODE] = updated.discreetBackgroundMode
             p[Keys.THEME_MODE] = updated.themeMode.id
+            p[Keys.ONBOARDING_COMPLETED] = updated.onboardingCompleted
             p[Keys.ALLOW_EXTERNAL_AUTOMATION] = updated.allowExternalAutomation
             p[Keys.REMOTE_API_KEY] = vaultCrypto.encryptString(updated.remoteApiKey)
             p[Keys.REMOTE_ENDPOINT] = updated.remoteEndpointUrl

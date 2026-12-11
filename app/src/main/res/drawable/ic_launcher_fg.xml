@@ -4,25 +4,57 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Golden Ratio Mbira acoustic wave pillars -->
-    <path android:fillColor="#A67532" android:pathData="M31,48h5v16h-5z" />
-    <path android:fillColor="#D9A756" android:pathData="M41,38h5v26h-5z" />
-    <path android:fillColor="#EDC984" android:pathData="M51.5,28h5v36h-5z" />
-    <path android:fillColor="#D9A756" android:pathData="M62,38h5v26h-5z" />
-    <path android:fillColor="#A67532" android:pathData="M72,48h5v16h-5z" />
-    <!-- Great Enclosure double-chevron stone frieze plinth -->
+
+    <!-- Flanking Mbira acoustic resonance arcs inside 66dp safe zone -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#D9A756"
-        android:strokeWidth="2.8"
+        android:strokeColor="#9E702E"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:pathData="M31,40 A26,26 0 0,0 31,61" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#9E702E"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:pathData="M77,40 A26,26 0 0,1 77,61" />
+
+    <!-- Sculpted Soapstone Zimbabwe Bird (Hungwe) — shadowed back wing facet -->
+    <path
+        android:fillColor="#B37E32"
+        android:pathData="M29,43 L44,47 L49,31 L56,31 L60,46 L79,43 L70,56 L62,62 L46,62 L38,56 Z" />
+
+    <!-- Sculpted Hungwe — sunlit soapstone-gold crown, beak, breast & outstretched crest -->
+    <path
+        android:fillColor="#ECC882"
+        android:pathData="M48,27 L55,27 L60,31 L55,34 L57,44 L78,42 L68,52 L58,56 L50,56 L40,52 L30,42 L47,44 L48,33 Z" />
+
+    <!-- Sculpted central gold breast facet for depth -->
+    <path
+        android:fillColor="#D9A756"
+        android:pathData="M47,44 L54,37 L61,44 L59,61 L49,61 Z" />
+
+    <!-- Conical Tower Pedestal base with Terracotta ember jewel -->
+    <path
+        android:fillColor="#8C6226"
+        android:pathData="M45,62 L63,62 L66,68 L42,68 Z" />
+    <path
+        android:fillColor="#D15B38"
+        android:pathData="M54,47 L57.5,51.5 L54,56 L50.5,51.5 Z" />
+
+    <!-- Great Enclosure Double-Chevron Frieze beneath pedestal -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#ECC882"
+        android:strokeWidth="2.6"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M30,74 L38,68 L46,74 L54,68 L62,74 L70,68 L78,74" />
+        android:pathData="M31,74 L38.6,68.5 L46.3,74 L54,68.5 L61.7,74 L69.4,68.5 L77,74" />
     <path
         android:fillColor="#00000000"
         android:strokeColor="#D15B38"
-        android:strokeWidth="1.8"
+        android:strokeWidth="1.9"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M36,79 L45,74 L54,79 L63,74 L72,79" />
+        android:pathData="M37,79.5 L45.5,74.5 L54,79.5 L62.5,74.5 L71,79.5" />
 </vector>

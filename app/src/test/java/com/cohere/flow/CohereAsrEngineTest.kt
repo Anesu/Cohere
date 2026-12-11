@@ -161,4 +161,40 @@ class CohereAsrEngineTest {
             assertTrue(v.baseUrl().startsWith("https://huggingface.co/onnx-community/"))
         }
     }
+
+    @Test
+    fun discreetModeAutoSelectsNanoVariantsWhenInstalled() {
+        // When user's daily model is 2B, Discreet mode routes to installed Nano Q4 first
+        assertEquals(
+            CohereModelVariant.NANO_Q4,
+            com.cohere.flow.asr.ModelManager.selectDiscreetNanoVariant(
+                preferred = CohereModelVariant.FULL_2B_Q4,
+                installed = setOf(CohereModelVariant.FULL_2B_Q4, CohereModelVariant.NANO_Q4, CohereModelVariant.NANO_Q4F16)
+            )
+        )
+        // Respects user's chosen Nano precision when already Nano & installed
+        assertEquals(
+            CohereModelVariant.NANO_Q4F16,
+            com.cohere.flow.asr.ModelManager.selectDiscreetNanoVariant(
+                preferred = CohereModelVariant.NANO_Q4F16,
+                installed = setOf(CohereModelVariant.NANO_Q4, CohereModelVariant.NANO_Q4F16)
+            )
+        )
+        // Falls back to NANO_FP32 if that's the only Nano installed
+        assertEquals(
+            CohereModelVariant.NANO_FP32,
+            com.cohere.flow.asr.ModelManager.selectDiscreetNanoVariant(
+                preferred = CohereModelVariant.FULL_2B_FP32,
+                installed = setOf(CohereModelVariant.FULL_2B_FP32, CohereModelVariant.NANO_FP32)
+            )
+        )
+        // Returns null cleanly if only 2B is installed (allowing graceful fallback without crash)
+        assertEquals(
+            null,
+            com.cohere.flow.asr.ModelManager.selectDiscreetNanoVariant(
+                preferred = CohereModelVariant.FULL_2B_Q4,
+                installed = setOf(CohereModelVariant.FULL_2B_Q4)
+            )
+        )
+    }
 }

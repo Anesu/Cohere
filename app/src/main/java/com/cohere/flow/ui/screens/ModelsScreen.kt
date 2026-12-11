@@ -4,6 +4,15 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,7 +32,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
@@ -61,12 +69,13 @@ import com.cohere.flow.asr.InferenceProvider
 import com.cohere.flow.asr.ModelFamily
 import com.cohere.flow.asr.ModelPrecision
 import com.cohere.flow.ui.FlowViewModel
-import com.cohere.flow.ui.components.ChevronFriezeDivider
 import com.cohere.flow.ui.components.CompactToggleRow
 import com.cohere.flow.ui.components.DisclosureSection
+import com.cohere.flow.ui.components.DzimbaMotion
 import com.cohere.flow.ui.components.SegmentedRamBar
 import com.cohere.flow.ui.components.StoneCard
 import com.cohere.flow.ui.components.StoneDotMeter
+import com.cohere.flow.ui.components.monolithClickable
 import com.cohere.flow.ui.theme.FlowColors
 import com.cohere.flow.ui.theme.GoldenSpace
 
@@ -94,15 +103,19 @@ fun ModelsScreen(viewModel: FlowViewModel) {
     val isSelectedActive = settings.selectedModel == focusedVariant
     val dl = downloads[focusedVariant]
     val usedMb = modelStorageBytes / (1024 * 1024)
+    val familyTitle = when (selectedFamily) {
+        ModelFamily.NANO_2_0 -> "Transcribe 2.0 Nano"
+        ModelFamily.FULL_2_0 -> "Transcribe 2.0 2B"
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = GoldenSpace.lg, vertical = GoldenSpace.md),
-        verticalArrangement = Arrangement.spacedBy(GoldenSpace.md)
+        verticalArrangement = Arrangement.spacedBy(GoldenSpace.lg)
     ) {
-        // Minimal Header
+        // Clean Serif Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -120,78 +133,77 @@ fun ModelsScreen(viewModel: FlowViewModel) {
             )
         }
 
-        // Persistent Shared Model Vault Banner (Internal storage > Models > Cohere)
-        StoneCard(
-            modifier = Modifier.fillMaxWidth(),
-            highlighted = hasSharedAccess,
-            accentBorder = if (hasSharedAccess) FlowColors.MalachiteReady else FlowColors.SoapstoneGold
+        // Only surface Storage Vault banner if action is actually needed (missing permission or pending migration)
+        AnimatedVisibility(
+            visible = !hasSharedAccess || canMigrate,
+            enter = expandVertically(DzimbaMotion.gentleSpring()) + fadeIn(),
+            exit = shrinkVertically(DzimbaMotion.gentleSpring()) + fadeOut()
         ) {
-            Row(
+            StoneCard(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                highlighted = true,
+                accentBorder = FlowColors.SoapstoneGold
             ) {
                 Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FolderOpen,
-                        contentDescription = null,
-                        tint = if (hasSharedAccess) FlowColors.MalachiteReady else FlowColors.SoapstoneGold,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(GoldenSpace.sm))
-                    Column {
-                        Text(
-                            text = if (hasSharedAccess) "Models > Cohere" else "Enable Persistent Vault",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = FlowColors.TextPrimary
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FolderOpen,
+                            contentDescription = null,
+                            tint = FlowColors.SoapstoneGold,
+                            modifier = Modifier.size(18.dp)
                         )
-                        Text(
-                            text = if (hasSharedAccess) "Internal storage · Survives reinstall" else "Save to Internal storage > Models > Cohere",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (hasSharedAccess) FlowColors.MalachiteReady else FlowColors.TextSecondary
-                        )
-                    }
-                }
-
-                if (!hasSharedAccess) {
-                    Button(
-                        onClick = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(
-                                            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                            Uri.parse("package:${context.packageName}")
-                                        )
-                                    )
-                                }.onFailure {
-                                    context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-                                }
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = FlowColors.SoapstoneGold,
-                            contentColor = FlowColors.OnAccent
-                        )
-                    ) { Text("Grant") }
-                } else if (canMigrate) {
-                    OutlinedButton(
-                        enabled = !migrating,
-                        onClick = {
-                            migrating = true
-                            viewModel.migratePrivateModelsToSharedVault { migrating = false }
+                        Spacer(Modifier.width(GoldenSpace.sm))
+                        Column {
+                            Text(
+                                text = if (!hasSharedAccess) "Enable Persistent Vault" else "Move to Models > Cohere",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = FlowColors.TextPrimary
+                            )
+                            Text(
+                                text = "Internal storage > Models > Cohere",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = FlowColors.TextSecondary
+                            )
                         }
-                    ) { Text(if (migrating) "Moving..." else "Migrate") }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(FlowColors.MalachiteReady)
-                    )
+                    }
+
+                    if (!hasSharedAccess) {
+                        Button(
+                            onClick = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                                Uri.parse("package:${context.packageName}")
+                                            )
+                                        )
+                                    }.onFailure {
+                                        context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = FlowColors.SoapstoneGold,
+                                contentColor = FlowColors.OnAccent
+                            )
+                        ) { Text("Grant") }
+                    } else {
+                        OutlinedButton(
+                            enabled = !migrating,
+                            onClick = {
+                                migrating = true
+                                viewModel.migratePrivateModelsToSharedVault { migrating = false }
+                            }
+                        ) { Text(if (migrating) "Moving..." else "Migrate") }
+                    }
                 }
             }
         }
@@ -223,40 +235,32 @@ fun ModelsScreen(viewModel: FlowViewModel) {
             )
         }
 
-        // Precision & Segmented 16GB RAM Plinth (with Granite Masonry texture!)
+        // Precision & Segmented 16GB RAM Plinth (with Granite Masonry texture — zero repeated badges!)
         StoneCard(
             modifier = Modifier.fillMaxWidth(),
             highlighted = isSelectedActive,
             withMasonry = true,
             accentBorder = FlowColors.SoapstoneGold
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            AnimatedContent(
+                targetState = familyTitle,
+                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                label = "modelFamilyTitle"
+            ) { title ->
                 Text(
-                    text = focusedVariant.displayName,
+                    text = title,
                     style = MaterialTheme.typography.titleMedium,
                     color = FlowColors.TextPrimary
                 )
-                if (isInstalled) {
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = "Installed",
-                        tint = FlowColors.MalachiteReady,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
             }
 
             Spacer(Modifier.height(GoldenSpace.md))
 
-            // 3-Segment Precision Switcher
+            // 3-Segment Precision Switcher with smooth color & tactile press
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(GoldenSpace.md))
+                    .clip(RoundedCornerShape(GoldenSpace.radiusMd))
                     .background(FlowColors.BgObsidian.copy(alpha = 0.85f))
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -270,17 +274,28 @@ fun ModelsScreen(viewModel: FlowViewModel) {
                         ModelPrecision.Q4 -> "Q4 ★"
                         ModelPrecision.FP32 -> "FP32"
                     }
+                    val segBg by animateColorAsState(
+                        targetValue = if (chosen) FlowColors.SurfacePlinth else Color.Transparent,
+                        animationSpec = DzimbaMotion.colorSpec,
+                        label = "precBg"
+                    )
+                    val segBorder by animateColorAsState(
+                        targetValue = if (chosen) FlowColors.SoapstoneGold.copy(alpha = 0.72f) else Color.Transparent,
+                        animationSpec = DzimbaMotion.colorSpec,
+                        label = "precBorder"
+                    )
+                    val segText by animateColorAsState(
+                        targetValue = if (chosen) FlowColors.SunlitOchre else FlowColors.TextSecondary,
+                        animationSpec = DzimbaMotion.colorSpec,
+                        label = "precText"
+                    )
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(GoldenSpace.sm))
-                            .background(if (chosen) FlowColors.SurfacePlinth else Color.Transparent)
-                            .border(
-                                width = 1.dp,
-                                color = if (chosen) FlowColors.SoapstoneGold.copy(alpha = 0.7f) else Color.Transparent,
-                                shape = RoundedCornerShape(GoldenSpace.sm)
-                            )
-                            .clickable { selectedPrecision = prec }
+                            .monolithClickable(pressedScale = 0.96f) { selectedPrecision = prec }
+                            .clip(RoundedCornerShape(GoldenSpace.radiusSm))
+                            .background(segBg)
+                            .border(1.dp, segBorder, RoundedCornerShape(GoldenSpace.radiusSm))
                             .padding(vertical = GoldenSpace.sm),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
@@ -292,13 +307,13 @@ fun ModelsScreen(viewModel: FlowViewModel) {
                                     .clip(CircleShape)
                                     .background(FlowColors.MalachiteReady)
                             )
-                            Spacer(Modifier.width(5.dp))
+                            Spacer(Modifier.width(GoldenSpace.xs))
                         }
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
-                            color = if (chosen) FlowColors.SunlitOchre else FlowColors.TextSecondary
+                            color = segText
                         )
                     }
                 }
@@ -306,21 +321,24 @@ fun ModelsScreen(viewModel: FlowViewModel) {
 
             Spacer(Modifier.height(GoldenSpace.md))
 
-            // Segmented 16 GB RAM Bar (Companion Sheet design!)
+            // Segmented 16 GB RAM Bar with smooth animated segment glide
             val totalRamMb = (hwInfo.totalRamGb * 1024f).coerceAtLeast(4096f)
             val ramFrac = (focusedVariant.approxRamMb / totalRamMb).coerceIn(0.06f, 0.95f)
+            val memSpecText = "~${"%.1f".format(focusedVariant.approxRamMb / 1024f)} GB · Disk ~${if (focusedVariant.approxDiskMb >= 1000) "${"%.1f".format(focusedVariant.approxDiskMb / 1024f)} GB" else "${focusedVariant.approxDiskMb} MB"}"
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text("16GB RAM", style = MaterialTheme.typography.labelSmall, color = FlowColors.TextSecondary)
-                Text(
-                    "~${"%.1f".format(focusedVariant.approxRamMb / 1024f)} GB · Disk ~${if (focusedVariant.approxDiskMb >= 1000) "${"%.1f".format(focusedVariant.approxDiskMb / 1024f)} GB" else "${focusedVariant.approxDiskMb} MB"}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = FlowColors.SunlitOchre
-                )
+                AnimatedContent(
+                    targetState = memSpecText,
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                    label = "ramSpec"
+                ) { spec ->
+                    Text(spec, style = MaterialTheme.typography.labelSmall, color = FlowColors.SunlitOchre)
+                }
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(GoldenSpace.xs))
             SegmentedRamBar(usedFraction = ramFrac)
 
             if (dl != null && dl.isDownloading) {
@@ -359,16 +377,30 @@ fun ModelsScreen(viewModel: FlowViewModel) {
                     dl?.isDownloading == true -> {
                         OutlinedButton(
                             onClick = { viewModel.cancelDownload(focusedVariant) },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
                         ) { Text("Cancel") }
                     }
                     isInstalled -> {
+                        val btnBg by animateColorAsState(
+                            targetValue = if (isSelectedActive) FlowColors.MalachiteDeep else FlowColors.SoapstoneGold,
+                            animationSpec = DzimbaMotion.colorSpec,
+                            label = "activateBtnBg"
+                        )
+                        val btnFg by animateColorAsState(
+                            targetValue = if (isSelectedActive) FlowColors.TextPrimary else FlowColors.OnAccent,
+                            animationSpec = DzimbaMotion.colorSpec,
+                            label = "activateBtnFg"
+                        )
                         Button(
                             onClick = { viewModel.selectAndLoadModel(focusedVariant) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isSelectedActive) FlowColors.MalachiteDeep else FlowColors.SoapstoneGold,
-                                contentColor = if (isSelectedActive) FlowColors.TextPrimary else FlowColors.OnAccent
+                                containerColor = btnBg,
+                                contentColor = btnFg
                             )
                         ) {
                             Text(if (isSelectedActive) "Active · Reload" else "Activate")
@@ -380,7 +412,9 @@ fun ModelsScreen(viewModel: FlowViewModel) {
                     else -> {
                         Button(
                             onClick = { viewModel.downloadModel(focusedVariant) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = FlowColors.SoapstoneGold,
                                 contentColor = FlowColors.OnAccent
@@ -395,9 +429,8 @@ fun ModelsScreen(viewModel: FlowViewModel) {
             }
         }
 
-        ChevronFriezeDivider(color = FlowColors.BorderSubtle, height = 14.dp)
-
-        // Progressive Disclosure: Engine & Hardware
+        // Progressive Disclosure: Engine & Hardware + Cloud / vLLM grouped cleanly
+        Column(verticalArrangement = Arrangement.spacedBy(GoldenSpace.md)) {
         val engineBadge = when (engineState) {
             is CohereOnnxEngine.EngineState.Ready -> "Warm"
             is CohereOnnxEngine.EngineState.Loading -> "Loading"
@@ -532,6 +565,7 @@ fun ModelsScreen(viewModel: FlowViewModel) {
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+        }
         }
 
         Spacer(Modifier.height(GoldenSpace.sm))
