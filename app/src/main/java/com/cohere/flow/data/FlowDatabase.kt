@@ -43,6 +43,18 @@ data class DictationEntryEntity(
         Json.decodeFromString<List<WordTimestamp>>(wordTimestampsJson)
     }.getOrDefault(emptyList())
 
+    fun encryptedWith(vault: com.cohere.flow.security.VaultCrypto): DictationEntryEntity = copy(
+        finalText = vault.encryptString(finalText),
+        rawTranscript = vault.encryptString(rawTranscript),
+        wordTimestampsJson = vault.encryptString(wordTimestampsJson)
+    )
+
+    fun decryptedWith(vault: com.cohere.flow.security.VaultCrypto): DictationEntryEntity = copy(
+        finalText = vault.decryptString(finalText),
+        rawTranscript = vault.decryptString(rawTranscript),
+        wordTimestampsJson = vault.decryptString(wordTimestampsJson)
+    )
+
     companion object {
         fun encodeTimestamps(list: List<WordTimestamp>): String =
             runCatching { Json.encodeToString(list) }.getOrDefault("[]")
@@ -101,10 +113,16 @@ data class AppStyleEntity(
 @Dao
 interface DictationDao {
     @Query("SELECT * FROM dictation_history ORDER BY timestampMs DESC LIMIT :limit")
-    fun observeRecent(limit: Int = 200): Flow<List<DictationEntryEntity>>
+    fun observeRecent(limit: Int = 250): Flow<List<DictationEntryEntity>>
 
-    @Query("SELECT * FROM dictation_history WHERE finalText LIKE '%' || :query || '%' OR rawTranscript LIKE '%' || :query || '%' ORDER BY timestampMs DESC")
-    fun search(query: String): Flow<List<DictationEntryEntity>>
+    @Query("SELECT * FROM dictation_history ORDER BY timestampMs DESC")
+    suspend fun getAllNow(): List<DictationEntryEntity>
+
+    @Query("SELECT * FROM dictation_history WHERE timestampMs < :cutoffMs")
+    suspend fun getOlderThan(cutoffMs: Long): List<DictationEntryEntity>
+
+    @Query("DELETE FROM dictation_history WHERE timestampMs < :cutoffMs")
+    suspend fun deleteOlderThan(cutoffMs: Long)
 
     @Query("SELECT COALESCE(SUM(wordCount), 0) FROM dictation_history")
     fun observeTotalWords(): Flow<Long>

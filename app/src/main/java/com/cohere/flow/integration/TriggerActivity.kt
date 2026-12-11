@@ -1,6 +1,7 @@
 package com.cohere.flow.integration
 
 import android.app.Activity
+import android.os.Build
 import android.os.Bundle
 import com.cohere.flow.CohereFlowApp
 import com.cohere.flow.service.FlowEngineService
@@ -9,7 +10,7 @@ import com.cohere.flow.service.FlowEngineService
  * Zero-UI translucent trampoline activity (<16ms lifetime, excluded from Recents).
  *
  * Designed specifically for Galaxy S26 Ultra hardware & gesture triggers:
- * - Samsung Side Button Double-Press (Settings -> Advanced features -> Side button -> Open app -> "Flow Trigger")
+ * - Samsung Side Button Double-Press (Settings -> Advanced features -> Side button -> Open app -> "Cohere Trigger")
  * - Good Lock RegiStar (Back-Tap double/triple tap, Side-Key press & hold)
  * - Samsung S Pen Air Actions & Modes & Routines
  * - One Hand Operation+ diagonal swipe triggers
@@ -41,6 +42,11 @@ class TriggerActivity : Activity() {
 
         // Finish immediately with zero transition animation so focus returns seamlessly to underlying app
         finish()
-        overridePendingTransition(0, 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
     }
 }

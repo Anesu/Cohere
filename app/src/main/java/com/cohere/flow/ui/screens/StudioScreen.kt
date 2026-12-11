@@ -28,10 +28,11 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -126,7 +127,7 @@ fun StudioScreen(
             .padding(horizontal = GoldenSpace.lg, vertical = GoldenSpace.md),
         verticalArrangement = Arrangement.spacedBy(GoldenSpace.md)
     ) {
-        // Concept A Top Bar: Hungwe Crest + Gold Serif "Cohere" + Glowing "2B · Warm" Pill + Overflow
+        // Concept A Top Bar: Hungwe Crest + Gold Serif "Cohere" + Glowing "2B · Warm" Pill + Lock + Overflow
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -179,6 +180,20 @@ fun StudioScreen(
                     )
                 }
 
+                if (settings.biometricLockEnabled) {
+                    IconButton(
+                        onClick = { viewModel.lockVaultNow() },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = "Lock Vault",
+                            tint = FlowColors.SoapstoneGold,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
                 IconButton(
                     onClick = onNavigateToIntegrations,
                     modifier = Modifier.size(32.dp)
@@ -201,7 +216,11 @@ fun StudioScreen(
                 .graniteMasonryBackground()
                 .border(
                     width = 1.dp,
-                    color = if (isRecording) FlowColors.SoapstoneGold.copy(alpha = 0.72f) else FlowColors.BorderSubtle,
+                    color = when {
+                        isRecording -> FlowColors.SoapstoneGold.copy(alpha = 0.72f)
+                        settings.incognitoMode -> FlowColors.MbiraViolet.copy(alpha = 0.65f)
+                        else -> FlowColors.BorderSubtle
+                    },
                     shape = cardShape
                 )
                 .padding(top = 12.dp, bottom = 18.dp),
@@ -211,6 +230,32 @@ fun StudioScreen(
                 color = if (isRecording) FlowColors.SoapstoneGold else FlowColors.SoapstoneGold.copy(alpha = 0.65f),
                 height = 18.dp
             )
+
+            AnimatedVisibility(visible = settings.incognitoMode) {
+                Row(
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(FlowColors.MbiraViolet.copy(alpha = 0.18f))
+                        .border(1.dp, FlowColors.MbiraViolet.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                        .clickable { viewModel.updateSettings { it.copy(incognitoMode = false) } }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.VisibilityOff,
+                        contentDescription = null,
+                        tint = FlowColors.MbiraViolet,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "INCOGNITO · ZERO RETENTION",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FlowColors.MbiraViolet
+                    )
+                }
+            }
 
             Spacer(Modifier.height(14.dp))
 
@@ -222,7 +267,7 @@ fun StudioScreen(
                 contentAlignment = Alignment.Center
             ) {
                 val pulseBoost = if (isRecording) (telemetry.rms * 20f).coerceIn(0f, 16f) else 0f
-                val haloColor = if (isCommand) FlowColors.MbiraViolet else FlowColors.TerracottaPulse
+                val haloColor = if (isCommand || settings.incognitoMode) FlowColors.MbiraViolet else FlowColors.TerracottaPulse
 
                 Canvas(modifier = Modifier.size(198.dp)) {
                     val c = center
@@ -330,7 +375,7 @@ fun StudioScreen(
             // Multi-Cluster Symmetrical Golden Mbira Waveform
             MbiraWaveform(
                 bars = telemetry.bars,
-                accentColor = if (isCommand) FlowColors.MbiraViolet else FlowColors.SoapstoneGold,
+                accentColor = if (isCommand || settings.incognitoMode) FlowColors.MbiraViolet else FlowColors.SoapstoneGold,
                 isActive = isRecording || isTranscribing,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -369,7 +414,7 @@ fun StudioScreen(
             )
         }
 
-        // Concept A — 4 Sleek Minimal Pill Controls (Clean | Whisper | Auto | S26)
+        // Concept A — 4 Sleek Minimal Pill Controls (Clean | Whisper | Auto | Private)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
@@ -416,10 +461,12 @@ fun StudioScreen(
 
             MonolithMiniPill(
                 modifier = Modifier.weight(1f),
-                icon = Icons.Rounded.Smartphone,
-                label = "S26",
-                active = FlowEngineService.isOverlayVisible
-            ) { onNavigateToIntegrations() }
+                icon = Icons.Rounded.VisibilityOff,
+                label = "Private",
+                active = settings.incognitoMode
+            ) {
+                viewModel.updateSettings { it.copy(incognitoMode = !it.incognitoMode) }
+            }
         }
 
         // Concept A — Unified Golden Ratio Stat Bar (1,420 WORDS | 168 WPM + Sage Pill)

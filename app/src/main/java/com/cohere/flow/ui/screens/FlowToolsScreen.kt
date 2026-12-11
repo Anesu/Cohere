@@ -19,6 +19,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -29,15 +31,14 @@ import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.HistoryEdu
 import androidx.compose.material.icons.rounded.MicNone
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material.icons.rounded.WorkOutline
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -223,14 +224,14 @@ private fun EditIntelligenceTab(viewModel: FlowViewModel, settings: FlowSettings
             title = "Self-Corrections",
             checked = settings.resolveSelfCorrections,
             onCheckedChange = { v -> viewModel.updateSettings { it.copy(resolveSelfCorrections = v) } },
-            icon = Icons.Rounded.Undo,
+            icon = Icons.AutoMirrored.Rounded.Undo,
             hint = "\"Meet at 2, actually 3\" → \"Meet at 3\"; \"scratch that\"."
         )
         CompactToggleRow(
             title = "Spoken Lists",
             checked = settings.formatSpokenLists,
             onCheckedChange = { v -> viewModel.updateSettings { it.copy(formatSpokenLists = v) } },
-            icon = Icons.Rounded.FormatListBulleted,
+            icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
             hint = "Turns \"first..., second...\" or \"bullet point...\" into lists."
         )
         CompactToggleRow(
@@ -263,11 +264,11 @@ private fun EditIntelligenceTab(viewModel: FlowViewModel, settings: FlowSettings
             hint = "10 ms boundary head for clickable replay & SRT export."
         )
         CompactToggleRow(
-            title = "Archive WAV Audio",
+            title = "Archive Encrypted Audio",
             checked = settings.saveAudioRecordings,
             onCheckedChange = { v -> viewModel.updateSettings { it.copy(saveAudioRecordings = v) } },
             icon = Icons.Rounded.MicNone,
-            hint = "Saves 16 kHz audio locally on your 1 TB storage."
+            hint = "Saves AES-256-GCM encrypted 16 kHz audio locally."
         )
 
         Spacer(Modifier.height(GoldenSpace.xs))
@@ -317,7 +318,8 @@ private fun EditIntelligenceTab(viewModel: FlowViewModel, settings: FlowSettings
             OutlinedTextField(
                 value = settings.llmApiKey,
                 onValueChange = { v -> viewModel.updateSettings { it.copy(llmApiKey = v) } },
-                label = { Text("API Key") },
+                label = { Text("API Key (AES-256 Vaulted)") },
+                visualTransformation = PasswordVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )

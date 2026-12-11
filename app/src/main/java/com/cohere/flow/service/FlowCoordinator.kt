@@ -2,6 +2,7 @@ package com.cohere.flow.service
 
 import android.Manifest
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
@@ -9,6 +10,7 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
+import android.os.PersistableBundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -23,6 +25,7 @@ import com.cohere.flow.asr.TranscriptionResult
 import com.cohere.flow.data.DictationEntryEntity
 import com.cohere.flow.data.FlowDatabase
 import com.cohere.flow.data.FlowPreferences
+import com.cohere.flow.data.FlowSettings
 import com.cohere.flow.flowengine.CommandAction
 import com.cohere.flow.flowengine.CommandModeEngine
 import com.cohere.flow.flowengine.FlowPostProcessor
@@ -32,6 +35,8 @@ import com.cohere.flow.integration.FlowAccessibilityService
 import com.cohere.flow.integration.FlowInputMethodService
 import com.cohere.flow.integration.FlowTileService
 import com.cohere.flow.integration.FlowWidgetProvider
+import com.cohere.flow.security.BiometricLockManager
+import com.cohere.flow.security.VaultCrypto
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -41,6 +46,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 sealed class FlowSessionState {
@@ -71,8 +77,15 @@ sealed class FlowSessionState {
 }
 
 /**
- * Central dictation & command orchestrator bridging Cohere Transcribe 2,
- * Wispr Flow intelligence, Floating Overlay, Accessibility Injector, IME, and Side Button triggers.
+ * Security-Hardened Central Dictation & Command Orchestrator.
+ *
+ * Security invariants:
+ * - Blocks microphone capture while phone keyguard is locked when `blockDictationWhenDeviceLocked` is enabled
+ * - Honors Zero-Retention Incognito Mode (zero DB writes, zero audio saved to disk)
+ * - Encrypts all Room transcript records & saved `.wav.enc` recordings via hardware-backed AES-256-GCM
+ * - Marks clipboard writes with `EXTRA_IS_SENSITIVE` on Android 13+ so One UI hides previews
+ * - Shreds temporary remote-API WAV files immediately after request completion
+ * - Enforces Auto-Shred retention policy & one-tap Panic Wipe
  */
 class FlowCoordinator(
     private val context: Context,
@@ -83,7 +96,9 @@ class FlowCoordinator(
     private val audioCapture: AudioCaptureEngine,
     private val remoteClient: RemoteTranscribeClient,
     private val postProcessor: FlowPostProcessor,
-    private val commandEngine: CommandModeEngine
+    private val commandEngine: CommandModeEngine,
+    private val vaultCrypto: VaultCrypto,
+    private val biometricLock: BiometricLockManager
 ) {
     companion object {
         private const val TAG = "FlowCoordinator"
@@ -98,7 +113,6 @@ class FlowCoordinator(
     val audioTelemetry: StateFlow<AudioCaptureEngine.LiveAudioTelemetry> = audioCapture.telemetry
     val engineState: StateFlow<CohereOnnxEngine.EngineState> = onnxEngine.state
 
-    // Optional live studio pad callback when user is testing inside MainActivity
     @Volatile
     var studioPadCallback: ((String) -> Unit)? = null
 
@@ -106,10 +120,15 @@ class FlowCoordinator(
     private var currentTargetTextSnapshot = ""
     private var currentActivePkg: String? = null
     private var currentActiveAppLabel: String? = null
-    private var lastInsertedText: String = ""
 
     fun hasMicPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    private fun recordingsVaultDir(): File {
+        val dir = File(context.filesDir, "vault_audio")
+        if (!dir.exists()) dir.mkdirs()
+        return dir
+    }
 
     fun warmUpActiveModel() {
         scope.launch {
@@ -129,7 +148,7 @@ class FlowCoordinator(
     fun toggleDictation(commandMode: Boolean = false) {
         when (_sessionState.value) {
             is FlowSessionState.Recording -> stopDictationAndProcess()
-            is FlowSessionState.Transcribing -> Unit // ignore double-tap while inferring
+            is FlowSessionState.Transcribing -> Unit
             else -> startDictation(commandMode)
         }
     }
@@ -144,12 +163,17 @@ class FlowCoordinator(
         scope.launch {
             val settings = preferences.current()
 
-            // Verify model readiness before recording if on-device
+            // Lock-screen guard: never open microphone while device is locked
+            if (settings.blockDictationWhenDeviceLocked && biometricLock.isDeviceKeyguardLocked()) {
+                Log.w(TAG, "Blocked dictation attempt while device is locked")
+                return@launch
+            }
+
             if (settings.inferenceProvider == InferenceProvider.ON_DEVICE &&
                 !modelManager.isModelInstalled(settings.selectedModel)
             ) {
                 _sessionState.value = FlowSessionState.Error(
-                    "${settings.selectedModel.displayName} is not downloaded yet. Open Models tab to download."
+                    "${settings.selectedModel.displayName} is not downloaded yet."
                 )
                 vibrateError(settings.hapticFeedback)
                 return@launch
@@ -157,7 +181,6 @@ class FlowCoordinator(
 
             currentCommandMode = commandMode
 
-            // Capture active app context & selected/field text BEFORE starting capture
             val a11y = FlowAccessibilityService.instance
             currentActivePkg = a11y?.currentPackageName
             currentActiveAppLabel = a11y?.currentAppLabel
@@ -168,7 +191,6 @@ class FlowCoordinator(
                 ""
             }
 
-            // Ensure keep-warm service is active in microphone mode
             FlowEngineService.startRecordingForeground(context)
 
             val started = audioCapture.startRecording(
@@ -194,7 +216,6 @@ class FlowCoordinator(
             )
             FlowTileService.requestTileRefresh(context)
 
-            // Pre-warm ONNX session in parallel while user is speaking (zero wasted wall time!)
             if (settings.inferenceProvider == InferenceProvider.ON_DEVICE && !onnxEngine.isLoaded) {
                 launch(Dispatchers.IO) {
                     onnxEngine.ensureLoaded(
@@ -204,13 +225,6 @@ class FlowCoordinator(
                     )
                 }
             }
-        }
-    }
-
-    fun lockHandsFree() {
-        val cur = _sessionState.value
-        if (cur is FlowSessionState.Recording) {
-            _sessionState.value = cur.copy(lockedHandsFree = true)
         }
     }
 
@@ -226,6 +240,7 @@ class FlowCoordinator(
         if (!isBusy.compareAndSet(false, true)) return
 
         scope.launch {
+            var transientRemoteWav: File? = null
             try {
                 val settings = preferences.current()
                 val pcm = audioCapture.stopRecording(whisperMode = settings.whisperMode)
@@ -239,15 +254,19 @@ class FlowCoordinator(
 
                 _sessionState.value = FlowSessionState.Transcribing(
                     isCommandMode = currentCommandMode,
-                    statusText = if (currentCommandMode) "Understanding voice command..." else "Transcribing with Cohere Transcribe 2..."
+                    statusText = if (currentCommandMode) "Understanding voice command..." else "Transcribing locally..."
                 )
 
                 val audioDurationMs = (pcm.size * 1000L) / AudioCaptureEngine.SAMPLE_RATE
-                val wavFile: File? = withContext(Dispatchers.IO) {
-                    val needWav = settings.saveAudioRecordings || settings.inferenceProvider != InferenceProvider.ON_DEVICE
-                    if (needWav) {
-                        val dir = File(context.getExternalFilesDir("recordings") ?: File(context.filesDir, "recordings"), "")
-                        audioCapture.saveWavFile(pcm, File(dir, "flow_${System.currentTimeMillis()}.wav"))
+
+                // Save AES-256-GCM encrypted `.wav.enc` ONLY when retention is enabled and NOT in Incognito Mode
+                val encryptedAudioFile: File? = withContext(Dispatchers.IO) {
+                    if (!settings.incognitoMode && settings.saveAudioRecordings) {
+                        val wavBytes = audioCapture.encodeWavBytes(pcm)
+                        val encFile = File(recordingsVaultDir(), "rec_${System.currentTimeMillis()}.wav.enc")
+                        vaultCrypto.encryptToFile(wavBytes, encFile)
+                        wavBytes.fill(0)
+                        encFile
                     } else null
                 }
 
@@ -272,8 +291,14 @@ class FlowCoordinator(
                         }
                     }
                     InferenceProvider.COHERE_API, InferenceProvider.CUSTOM_VLLM -> {
+                        val tmpWav = withContext(Dispatchers.IO) {
+                            File(context.cacheDir, "tx_${System.nanoTime()}.wav").also {
+                                audioCapture.saveWavFile(pcm, it)
+                            }
+                        }
+                        transientRemoteWav = tmpWav
                         remoteClient.transcribeRemote(
-                            wavFile = wavFile!!,
+                            wavFile = tmpWav,
                             provider = settings.inferenceProvider,
                             apiKey = settings.remoteApiKey,
                             endpointUrl = settings.remoteEndpointUrl,
@@ -285,7 +310,11 @@ class FlowCoordinator(
                     }
                 }
 
+                // Zero raw PCM buffer in memory immediately after transcription
+                pcm.fill(0f)
+
                 if (asrResult.isFailure) {
+                    encryptedAudioFile?.let { vaultCrypto.secureShredFile(it) }
                     val msg = asrResult.exceptionOrNull()?.message ?: "Transcription failed"
                     _sessionState.value = FlowSessionState.Error(msg)
                     vibrateError(settings.hapticFeedback)
@@ -294,14 +323,15 @@ class FlowCoordinator(
 
                 val transcription = asrResult.getOrThrow()
                 if (transcription.text.isBlank()) {
+                    encryptedAudioFile?.let { vaultCrypto.secureShredFile(it) }
                     _sessionState.value = FlowSessionState.Idle
                     return@launch
                 }
 
                 if (currentCommandMode) {
-                    handleCommandModeResult(transcription, settings, wavFile)
+                    handleCommandModeResult(transcription, settings, encryptedAudioFile)
                 } else {
-                    handleDictationResult(transcription, settings, wavFile)
+                    handleDictationResult(transcription, settings, encryptedAudioFile)
                 }
 
                 if (!settings.keepModelWarmInRam && settings.inferenceProvider == InferenceProvider.ON_DEVICE) {
@@ -311,6 +341,8 @@ class FlowCoordinator(
                 Log.e(TAG, "Error processing dictation", t)
                 _sessionState.value = FlowSessionState.Error(t.message ?: "Unexpected error")
             } finally {
+                // Always shred transient remote WAV if one was created
+                transientRemoteWav?.let { vaultCrypto.secureShredFile(it) }
                 isBusy.set(false)
                 FlowEngineService.downgradeToIdleForeground(context)
                 FlowTileService.requestTileRefresh(context)
@@ -321,8 +353,8 @@ class FlowCoordinator(
 
     private suspend fun handleDictationResult(
         transcription: TranscriptionResult,
-        settings: com.cohere.flow.data.FlowSettings,
-        wavFile: File?
+        settings: FlowSettings,
+        encryptedAudioFile: File?
     ) {
         val dictRules = withContext(Dispatchers.IO) { database.dictionaryDao().getAllNow().map { it.toRule() } }
         val snippets = withContext(Dispatchers.IO) { database.snippetDao().getEnabledNow().map { it.toSnippet() } }
@@ -351,14 +383,13 @@ class FlowCoordinator(
         }
 
         val finalText = processed.finalText
-        lastInsertedText = finalText
-
-        val deliveredTarget = deliverText(finalText, settings.fallbackToClipboardWhenNoFocus)
+        val deliveredTarget = deliverText(finalText, settings.fallbackToClipboardWhenNoFocus, settings.sensitiveClipboard)
         val wordCount = finalText.trim().split(Regex("\\s+")).count { it.isNotEmpty() }
 
-        withContext(Dispatchers.IO) {
-            database.dictationDao().insert(
-                DictationEntryEntity(
+        // Zero-Retention Incognito Mode: skip DB storage entirely!
+        if (!settings.incognitoMode) {
+            withContext(Dispatchers.IO) {
+                val plainEntity = DictationEntryEntity(
                     finalText = finalText,
                     rawTranscript = transcription.rawTranscript,
                     wordCount = wordCount,
@@ -371,10 +402,11 @@ class FlowCoordinator(
                     targetAppPackage = currentActivePkg,
                     targetAppLabel = currentActiveAppLabel,
                     isCommandMode = false,
-                    audioFilePath = if (settings.saveAudioRecordings) wavFile?.absolutePath else null,
+                    audioFilePath = encryptedAudioFile?.absolutePath,
                     wordTimestampsJson = DictationEntryEntity.encodeTimestamps(transcription.wordTimestamps)
                 )
-            )
+                database.dictationDao().insert(plainEntity.encryptedWith(vaultCrypto))
+            }
         }
 
         _sessionState.value = FlowSessionState.Completed(
@@ -382,7 +414,7 @@ class FlowCoordinator(
             latencyMs = transcription.latencyMs,
             rtfx = transcription.rtfx,
             appliedStyle = processed.appliedStyle,
-            deliveredToApp = deliveredTarget,
+            deliveredToApp = if (settings.incognitoMode) "$deliveredTarget (Incognito)" else deliveredTarget,
             isCommandMode = false,
             canUndo = deliveredTarget != "Clipboard"
         )
@@ -390,8 +422,8 @@ class FlowCoordinator(
 
     private suspend fun handleCommandModeResult(
         transcription: TranscriptionResult,
-        settings: com.cohere.flow.data.FlowSettings,
-        wavFile: File?
+        settings: FlowSettings,
+        encryptedAudioFile: File?
     ) {
         val action = commandEngine.execute(
             spokenCommand = transcription.text,
@@ -410,32 +442,28 @@ class FlowCoordinator(
                 val replaced = ime?.replaceText(action.newText) == true ||
                     a11y?.replaceSelectedOrFocusedText(action.newText) == true
                 if (!replaced) {
-                    copyToClipboard(action.newText)
-                    "${action.summary} (copied to clipboard)"
+                    copyToClipboard(action.newText, settings.sensitiveClipboard)
+                    "${action.summary} (copied)"
                 } else {
                     action.summary
                 }
             }
-            CommandAction.UndoLastDictation -> {
-                if (undoLastInsertion()) "Undid last dictation" else "Nothing to undo"
-            }
-            CommandAction.ClearField -> {
-                if (ime?.clearAll() == true || a11y?.replaceSelectedOrFocusedText("") == true) "Cleared field" else "No active field"
-            }
+            CommandAction.UndoLastDictation -> if (undoLastInsertion()) "Undid last dictation" else "Nothing to undo"
+            CommandAction.ClearField -> if (ime?.clearAll() == true || a11y?.replaceSelectedOrFocusedText("") == true) "Cleared field" else "No active field"
             CommandAction.SelectAll -> {
                 a11y?.performSelectAll()
                 "Selected all text"
             }
             CommandAction.CopyAll -> {
-                if (currentTargetTextSnapshot.isNotBlank()) copyToClipboard(currentTargetTextSnapshot)
+                if (currentTargetTextSnapshot.isNotBlank()) copyToClipboard(currentTargetTextSnapshot, settings.sensitiveClipboard)
                 "Copied text"
             }
             is CommandAction.NoOp -> action.reason
         }
 
-        withContext(Dispatchers.IO) {
-            database.dictationDao().insert(
-                DictationEntryEntity(
+        if (!settings.incognitoMode) {
+            withContext(Dispatchers.IO) {
+                val entity = DictationEntryEntity(
                     finalText = summary,
                     rawTranscript = "[CMD] ${transcription.rawTranscript}",
                     wordCount = transcription.rawTranscript.split(Regex("\\s+")).count { it.isNotEmpty() },
@@ -448,10 +476,11 @@ class FlowCoordinator(
                     targetAppPackage = currentActivePkg,
                     targetAppLabel = currentActiveAppLabel,
                     isCommandMode = true,
-                    audioFilePath = if (settings.saveAudioRecordings) wavFile?.absolutePath else null,
+                    audioFilePath = encryptedAudioFile?.absolutePath,
                     wordTimestampsJson = DictationEntryEntity.encodeTimestamps(transcription.wordTimestamps)
                 )
-            )
+                database.dictationDao().insert(entity.encryptedWith(vaultCrypto))
+            }
         }
 
         _sessionState.value = FlowSessionState.Completed(
@@ -465,26 +494,15 @@ class FlowCoordinator(
         )
     }
 
-    /**
-     * Multi-layer text delivery:
-     * 1. Active Cohere Flow Voice Keyboard IME (direct InputConnection.commitText)
-     * 2. Active Accessibility Service cursor-aware text injection into ANY app
-     * 3. In-app Studio Pad if open
-     * 4. System Clipboard fallback
-     */
-    private fun deliverText(text: String, clipboardFallback: Boolean): String {
+    private fun deliverText(text: String, clipboardFallback: Boolean, sensitiveClipboard: Boolean): String {
         val ime = FlowInputMethodService.instance
-        if (ime != null && ime.isInputActive) {
-            if (ime.commitDictatedText(text)) {
-                return currentActiveAppLabel ?: "Active Field (IME)"
-            }
+        if (ime != null && ime.isInputActive && ime.commitDictatedText(text)) {
+            return currentActiveAppLabel ?: "Active Field (IME)"
         }
 
         val a11y = FlowAccessibilityService.instance
-        if (a11y != null && currentActivePkg != context.packageName) {
-            if (a11y.insertTextAtCursor(text)) {
-                return currentActiveAppLabel ?: "Active App"
-            }
+        if (a11y != null && currentActivePkg != context.packageName && a11y.insertTextAtCursor(text)) {
+            return currentActiveAppLabel ?: "Active App"
         }
 
         studioPadCallback?.let { cb ->
@@ -497,7 +515,7 @@ class FlowCoordinator(
         }
 
         if (clipboardFallback) {
-            copyToClipboard(text)
+            copyToClipboard(text, sensitiveClipboard)
             return "Clipboard"
         }
         return "History Only"
@@ -517,9 +535,15 @@ class FlowCoordinator(
         return false
     }
 
-    fun copyToClipboard(text: String) {
+    fun copyToClipboard(text: String, markSensitive: Boolean = true) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("Cohere", text))
+        val clip = ClipData.newPlainText("Cohere", text)
+        if (markSensitive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            clip.description.extras = PersistableBundle().apply {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            }
+        }
+        cm.setPrimaryClip(clip)
     }
 
     private fun readClipboardText(): String {
@@ -533,16 +557,56 @@ class FlowCoordinator(
         }
     }
 
-    /** Transcribes a shared audio file (e.g. WhatsApp voice note or Samsung Voice Recorder clip). */
+    /** Shreds expired encrypted recordings & database rows according to `autoShredDays`. */
+    suspend fun runAutoShredIfNeeded() = withContext(Dispatchers.IO) {
+        val days = preferences.current().autoShredDays
+        if (days <= 0) return@withContext
+        val cutoffMs = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(days.toLong())
+        val expired = database.dictationDao().getOlderThan(cutoffMs)
+        for (entry in expired) {
+            entry.audioFilePath?.let { vaultCrypto.secureShredFile(File(it)) }
+        }
+        database.dictationDao().deleteOlderThan(cutoffMs)
+        if (expired.isNotEmpty()) {
+            Log.i(TAG, "Auto-shredded ${expired.size} expired records (>$days days)")
+        }
+    }
+
+    /** Panic Wipe: securely shreds ALL audio files (encrypted + legacy), clears Room history, and clears clipboard. */
+    suspend fun panicWipeAllData() = withContext(Dispatchers.IO) {
+        val all = database.dictationDao().getAllNow()
+        for (entry in all) {
+            entry.audioFilePath?.let { vaultCrypto.secureShredFile(File(it)) }
+        }
+        recordingsVaultDir().listFiles()?.forEach { vaultCrypto.secureShredFile(it) }
+        context.getExternalFilesDir("recordings")?.listFiles()?.forEach { vaultCrypto.secureShredFile(it) }
+        context.cacheDir.listFiles()?.filter { it.name.startsWith("play_") || it.name.startsWith("tx_") }
+            ?.forEach { vaultCrypto.secureShredFile(it) }
+        database.dictationDao().clearAll()
+
+        withContext(Dispatchers.Main.immediate) {
+            runCatching {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) cm.clearPrimaryClip()
+            }
+            _sessionState.value = FlowSessionState.Idle
+        }
+    }
+
+    /** Transcribes a shared audio file (WhatsApp / Voice Recorder) with encrypted storage. */
     suspend fun transcribeAudioUri(uri: Uri): Result<DictationEntryEntity> = withContext(Dispatchers.IO) {
+        var tmpWav: File? = null
         try {
             val settings = preferences.current()
             val pcm = audioCapture.decodeUriTo16kMono(uri)
             val durationMs = (pcm.size * 1000L) / AudioCaptureEngine.SAMPLE_RATE
-            val wavFile = File(
-                context.getExternalFilesDir("recordings") ?: File(context.filesDir, "recordings"),
-                "shared_${System.currentTimeMillis()}.wav"
-            ).also { audioCapture.saveWavFile(pcm, it) }
+            val encFile: File? = if (!settings.incognitoMode && settings.saveAudioRecordings) {
+                val wavBytes = audioCapture.encodeWavBytes(pcm)
+                val dest = File(recordingsVaultDir(), "shared_${System.currentTimeMillis()}.wav.enc")
+                vaultCrypto.encryptToFile(wavBytes, dest)
+                wavBytes.fill(0)
+                dest
+            } else null
 
             val res = when (settings.inferenceProvider) {
                 InferenceProvider.ON_DEVICE -> {
@@ -557,17 +621,21 @@ class FlowCoordinator(
                         computeWordTimestamps = true
                     ).getOrThrow()
                 }
-                else -> remoteClient.transcribeRemote(
-                    wavFile = wavFile,
-                    provider = settings.inferenceProvider,
-                    apiKey = settings.remoteApiKey,
-                    endpointUrl = settings.remoteEndpointUrl,
-                    modelName = settings.remoteModelName,
-                    language = settings.language,
-                    transcriptMode = settings.transcriptMode,
-                    audioDurationMs = durationMs
-                ).getOrThrow()
+                else -> {
+                    tmpWav = File(context.cacheDir, "tx_${System.nanoTime()}.wav").also { audioCapture.saveWavFile(pcm, it) }
+                    remoteClient.transcribeRemote(
+                        wavFile = tmpWav!!,
+                        provider = settings.inferenceProvider,
+                        apiKey = settings.remoteApiKey,
+                        endpointUrl = settings.remoteEndpointUrl,
+                        modelName = settings.remoteModelName,
+                        language = settings.language,
+                        transcriptMode = settings.transcriptMode,
+                        audioDurationMs = durationMs
+                    ).getOrThrow()
+                }
             }
+            pcm.fill(0f)
 
             val dictRules = database.dictionaryDao().getAllNow().map { it.toRule() }
             val processed = postProcessor.process(
@@ -579,7 +647,7 @@ class FlowCoordinator(
                     defaultStyle = WritingStyle.VERBATIM
                 )
             )
-            val entity = DictationEntryEntity(
+            val plainEntity = DictationEntryEntity(
                 finalText = processed.finalText,
                 rawTranscript = res.rawTranscript,
                 wordCount = processed.finalText.split(Regex("\\s+")).count { it.isNotEmpty() },
@@ -591,29 +659,30 @@ class FlowCoordinator(
                 appliedStyle = "shared_audio",
                 targetAppPackage = "shared",
                 targetAppLabel = "Shared Voice Note",
-                audioFilePath = wavFile.absolutePath,
+                audioFilePath = encFile?.absolutePath,
                 wordTimestampsJson = DictationEntryEntity.encodeTimestamps(res.wordTimestamps)
             )
-            val id = database.dictationDao().insert(entity)
-            Result.success(entity.copy(id = id))
+            val id = if (!settings.incognitoMode) {
+                database.dictationDao().insert(plainEntity.encryptedWith(vaultCrypto))
+            } else 0L
+            Result.success(plainEntity.copy(id = id))
         } catch (t: Throwable) {
             Result.failure(t)
+        } finally {
+            tmpWav?.let { vaultCrypto.secureShredFile(it) }
         }
     }
 
     private fun vibrateStart(enabled: Boolean) {
-        if (!enabled) return
-        vibrateEffect(VibrationEffect.EFFECT_CLICK)
+        if (enabled) vibrateEffect(VibrationEffect.EFFECT_CLICK)
     }
 
     private fun vibrateStop(enabled: Boolean) {
-        if (!enabled) return
-        vibrateEffect(VibrationEffect.EFFECT_DOUBLE_CLICK)
+        if (enabled) vibrateEffect(VibrationEffect.EFFECT_DOUBLE_CLICK)
     }
 
     private fun vibrateError(enabled: Boolean) {
-        if (!enabled) return
-        vibrateEffect(VibrationEffect.EFFECT_HEAVY_CLICK)
+        if (enabled) vibrateEffect(VibrationEffect.EFFECT_HEAVY_CLICK)
     }
 
     private fun vibrateEffect(effectId: Int) {

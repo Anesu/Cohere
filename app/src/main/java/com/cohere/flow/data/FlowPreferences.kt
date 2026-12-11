@@ -16,6 +16,7 @@ import com.cohere.flow.asr.InferenceProvider
 import com.cohere.flow.asr.TranscriptMode
 import com.cohere.flow.flowengine.AutoEditEngine
 import com.cohere.flow.flowengine.WritingStyle
+import com.cohere.flow.security.VaultCrypto
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -23,7 +24,7 @@ import kotlinx.coroutines.flow.map
 private val Context.flowDataStore: DataStore<Preferences> by preferencesDataStore(name = "cohere_flow_prefs")
 
 enum class HardwareTriggerMode(val id: String, val displayName: String, val subtitle: String) {
-    DISABLED("disabled", "Disabled", "Use Floating Bubble, Side Button Trigger, or Quick Settings"),
+    DISABLED("disabled", "Disabled", "Use Floating Pill, Side Button Trigger, or Quick Settings"),
     DOUBLE_PRESS_VOL_DOWN("double_vol_down", "Double-Press Volume Down", "Quickly double-tap Volume Down anywhere to toggle dictation"),
     HOLD_VOL_DOWN_PTT("hold_vol_down_ptt", "Hold Volume Down (Push-to-Talk)", "Hold Volume Down to speak, release to transcribe & insert"),
     HOLD_VOL_UP_PTT("hold_vol_up_ptt", "Hold Volume Up (Push-to-Talk)", "Hold Volume Up to speak, release to transcribe & insert"),
@@ -41,31 +42,31 @@ data class FlowSettings(
     val executionBackend: ExecutionBackend = ExecutionBackend.CPU_OPTIMIZED,
     val inferenceProvider: InferenceProvider = InferenceProvider.ON_DEVICE,
     val intraOpThreads: Int = 6,
-    val keepModelWarmInRam: Boolean = true, // Unleashes S26 Ultra 16 GB RAM!
+    val keepModelWarmInRam: Boolean = true,
     val language: CohereLanguage = CohereLanguage.AUTO,
     val shortClipFallbackLanguage: CohereLanguage = CohereLanguage.ENGLISH,
     val transcriptMode: TranscriptMode = TranscriptMode.CLEAN,
     val punctuate: Boolean = true,
     val computeWordTimestamps: Boolean = true,
-    val saveAudioRecordings: Boolean = true, // Leverages S26 Ultra 1 TB storage!
+    val saveAudioRecordings: Boolean = true,
 
-    // Wispr Flow Intelligence
+    // Intelligence
     val removeFillers: Boolean = true,
     val resolveSelfCorrections: Boolean = true,
     val formatSpokenLists: Boolean = true,
     val parseSpokenFormatting: Boolean = true,
     val whisperMode: Boolean = false,
-    val vadAutoStopSec: Float = 0f, // 0 = manual stop; 2.0f = auto-stop after 2s silence
+    val vadAutoStopSec: Float = 0f,
     val defaultStyle: WritingStyle = WritingStyle.AUTO,
 
     // System & S26 Ultra Integrations
     val overlayEnabled: Boolean = true,
     val autoShowOverlayOnFocus: Boolean = false,
     val dockOverlayToEdge: Boolean = true,
-    val overlayOpacity: Float = 0.94f,          // 0.25f .. 1.0f active pill opacity
-    val overlayIdleOpacity: Float = 0.72f,      // 0.15f .. 1.0f ghost opacity when idle
-    val overlayScale: Float = 1.0f,             // 0.65f .. 1.50f pill resize multiplier
-    val useSharedModelStorage: Boolean = true,  // Prefer Internal storage > Models > Cohere when granted
+    val overlayOpacity: Float = 0.94f,
+    val overlayIdleOpacity: Float = 0.72f,
+    val overlayScale: Float = 1.0f,
+    val useSharedModelStorage: Boolean = true,
     val hapticFeedback: Boolean = true,
     val soundCues: Boolean = true,
     val hardwareTriggerMode: HardwareTriggerMode = HardwareTriggerMode.DOUBLE_PRESS_VOL_DOWN,
@@ -73,7 +74,17 @@ data class FlowSettings(
     val autoStartOnBoot: Boolean = true,
     val fallbackToClipboardWhenNoFocus: Boolean = true,
 
-    // Optional Cloud / Self-Hosted vLLM & LLM Post-Editor
+    // Security & Privacy Vault
+    val biometricLockEnabled: Boolean = false,
+    val biometricTimeoutSec: Int = 60,              // 0=Immediate, 60=1m, 300=5m, 900=15m
+    val screenPrivacyFlagSecure: Boolean = true,    // Blocks screenshots & Recents preview leakage
+    val incognitoMode: Boolean = false,             // Zero-retention: no DB history, no audio saved
+    val autoShredDays: Int = 0,                     // 0=Off, 1, 7, 30 days
+    val blockDictationWhenDeviceLocked: Boolean = true,
+    val sensitiveClipboard: Boolean = true,         // EXTRA_IS_SENSITIVE hides One UI clipboard preview
+    val allowExternalAutomation: Boolean = false,   // Gates exported BroadcastReceiver against rogue apps
+
+    // Optional Cloud / Self-Hosted vLLM & LLM Post-Editor (API keys stored AES-256-GCM encrypted)
     val remoteApiKey: String = "",
     val remoteEndpointUrl: String = "",
     val remoteModelName: String = "transcribe-2.0",
@@ -91,7 +102,10 @@ data class FlowSettings(
     )
 }
 
-class FlowPreferences(private val context: Context) {
+class FlowPreferences(
+    private val context: Context,
+    private val vaultCrypto: VaultCrypto = VaultCrypto()
+) {
 
     private object Keys {
         val SELECTED_MODEL = stringPreferencesKey("selected_model")
@@ -127,6 +141,15 @@ class FlowPreferences(private val context: Context) {
         val HEADSET_TRIGGER = booleanPreferencesKey("headset_trigger")
         val AUTO_START_BOOT = booleanPreferencesKey("auto_start_boot")
         val CLIPBOARD_FALLBACK = booleanPreferencesKey("clipboard_fallback")
+
+        val BIOMETRIC_LOCK = booleanPreferencesKey("biometric_lock")
+        val BIOMETRIC_TIMEOUT_SEC = intPreferencesKey("biometric_timeout_sec")
+        val SCREEN_PRIVACY = booleanPreferencesKey("screen_privacy_flag_secure")
+        val INCOGNITO_MODE = booleanPreferencesKey("incognito_mode")
+        val AUTO_SHRED_DAYS = intPreferencesKey("auto_shred_days")
+        val BLOCK_WHEN_LOCKED = booleanPreferencesKey("block_when_locked")
+        val SENSITIVE_CLIPBOARD = booleanPreferencesKey("sensitive_clipboard")
+        val ALLOW_EXTERNAL_AUTOMATION = booleanPreferencesKey("allow_external_automation")
 
         val REMOTE_API_KEY = stringPreferencesKey("remote_api_key")
         val REMOTE_ENDPOINT = stringPreferencesKey("remote_endpoint")
@@ -170,12 +193,20 @@ class FlowPreferences(private val context: Context) {
             headsetButtonTrigger = p[Keys.HEADSET_TRIGGER] ?: true,
             autoStartOnBoot = p[Keys.AUTO_START_BOOT] ?: true,
             fallbackToClipboardWhenNoFocus = p[Keys.CLIPBOARD_FALLBACK] ?: true,
-            remoteApiKey = p[Keys.REMOTE_API_KEY] ?: "",
+            biometricLockEnabled = p[Keys.BIOMETRIC_LOCK] ?: false,
+            biometricTimeoutSec = p[Keys.BIOMETRIC_TIMEOUT_SEC] ?: 60,
+            screenPrivacyFlagSecure = p[Keys.SCREEN_PRIVACY] ?: true,
+            incognitoMode = p[Keys.INCOGNITO_MODE] ?: false,
+            autoShredDays = p[Keys.AUTO_SHRED_DAYS] ?: 0,
+            blockDictationWhenDeviceLocked = p[Keys.BLOCK_WHEN_LOCKED] ?: true,
+            sensitiveClipboard = p[Keys.SENSITIVE_CLIPBOARD] ?: true,
+            allowExternalAutomation = p[Keys.ALLOW_EXTERNAL_AUTOMATION] ?: false,
+            remoteApiKey = vaultCrypto.decryptString(p[Keys.REMOTE_API_KEY] ?: ""),
             remoteEndpointUrl = p[Keys.REMOTE_ENDPOINT] ?: "",
             remoteModelName = p[Keys.REMOTE_MODEL] ?: "transcribe-2.0",
             llmPostEditEnabled = p[Keys.LLM_ENABLED] ?: false,
             llmEndpointUrl = p[Keys.LLM_ENDPOINT] ?: "",
-            llmApiKey = p[Keys.LLM_API_KEY] ?: "",
+            llmApiKey = vaultCrypto.decryptString(p[Keys.LLM_API_KEY] ?: ""),
             llmModelName = p[Keys.LLM_MODEL] ?: "command-a-03-2025"
         )
     }
@@ -216,12 +247,20 @@ class FlowPreferences(private val context: Context) {
             p[Keys.HEADSET_TRIGGER] = updated.headsetButtonTrigger
             p[Keys.AUTO_START_BOOT] = updated.autoStartOnBoot
             p[Keys.CLIPBOARD_FALLBACK] = updated.fallbackToClipboardWhenNoFocus
-            p[Keys.REMOTE_API_KEY] = updated.remoteApiKey
+            p[Keys.BIOMETRIC_LOCK] = updated.biometricLockEnabled
+            p[Keys.BIOMETRIC_TIMEOUT_SEC] = updated.biometricTimeoutSec
+            p[Keys.SCREEN_PRIVACY] = updated.screenPrivacyFlagSecure
+            p[Keys.INCOGNITO_MODE] = updated.incognitoMode
+            p[Keys.AUTO_SHRED_DAYS] = updated.autoShredDays
+            p[Keys.BLOCK_WHEN_LOCKED] = updated.blockDictationWhenDeviceLocked
+            p[Keys.SENSITIVE_CLIPBOARD] = updated.sensitiveClipboard
+            p[Keys.ALLOW_EXTERNAL_AUTOMATION] = updated.allowExternalAutomation
+            p[Keys.REMOTE_API_KEY] = vaultCrypto.encryptString(updated.remoteApiKey)
             p[Keys.REMOTE_ENDPOINT] = updated.remoteEndpointUrl
             p[Keys.REMOTE_MODEL] = updated.remoteModelName
             p[Keys.LLM_ENABLED] = updated.llmPostEditEnabled
             p[Keys.LLM_ENDPOINT] = updated.llmEndpointUrl
-            p[Keys.LLM_API_KEY] = updated.llmApiKey
+            p[Keys.LLM_API_KEY] = vaultCrypto.encryptString(updated.llmApiKey)
             p[Keys.LLM_MODEL] = updated.llmModelName
         }
     }

@@ -259,33 +259,35 @@ class AudioCaptureEngine(
         }
     }
 
-    /** Writes 16 kHz mono 16-bit WAV file for local history replay. */
-    fun saveWavFile(samples: FloatArray, file: File): File {
-        file.parentFile?.mkdirs()
+    /** Encodes 16 kHz mono 16-bit WAV bytes purely in memory (so audio can be AES-256-GCM encrypted before touching disk). */
+    fun encodeWavBytes(samples: FloatArray): ByteArray {
         val dataSize = samples.size * 2
-        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+        val out = ByteBuffer.allocate(44 + dataSize).order(ByteOrder.LITTLE_ENDIAN).apply {
             put("RIFF".toByteArray())
             putInt(36 + dataSize)
             put("WAVE".toByteArray())
             put("fmt ".toByteArray())
-            putInt(16) // PCM subchunk size
-            putShort(1) // PCM format
-            putShort(1) // Mono
+            putInt(16)
+            putShort(1)
+            putShort(1)
             putInt(SAMPLE_RATE)
-            putInt(SAMPLE_RATE * 2) // Byte rate
-            putShort(2) // Block align
-            putShort(16) // Bits per sample
+            putInt(SAMPLE_RATE * 2)
+            putShort(2)
+            putShort(16)
             put("data".toByteArray())
             putInt(dataSize)
+            for (s in samples) {
+                putShort((s.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
+            }
         }
-        val pcmBytes = ByteBuffer.allocate(dataSize).order(ByteOrder.LITTLE_ENDIAN)
-        for (s in samples) {
-            val clamped = (s.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
-            pcmBytes.putShort(clamped)
-        }
+        return out.array()
+    }
+
+    /** Writes 16 kHz mono 16-bit WAV file (used only transiently if remote cloud API is chosen). */
+    fun saveWavFile(samples: FloatArray, file: File): File {
+        file.parentFile?.mkdirs()
         FileOutputStream(file).use { fos ->
-            fos.write(header.array())
-            fos.write(pcmBytes.array())
+            fos.write(encodeWavBytes(samples))
         }
         return file
     }

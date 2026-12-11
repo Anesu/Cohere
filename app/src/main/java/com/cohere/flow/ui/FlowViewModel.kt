@@ -22,24 +22,29 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.Calendar
 
 data class DeviceHardwareInfo(
-    val modelName: String,
-    val totalRamGb: Float,
-    val availRamGb: Float,
-    val totalStorageGb: Float,
-    val availStorageGb: Float,
-    val cpuCores: Int
+    val modelName: String = "Galaxy S26 Ultra",
+    val totalRamGb: Float = 16f,
+    val availRamGb: Float = 12f,
+    val totalStorageGb: Float = 1024f,
+    val availStorageGb: Float = 800f,
+    val cpuCores: Int = 8
 )
 
 class FlowViewModel : ViewModel() {
     private val app = CohereFlowApp.instance
     private val db = app.database
     private val prefs = app.preferences
+    private val vault = app.vaultCrypto
     private val dictEngine = PersonalDictionaryEngine()
 
     val settings: StateFlow<FlowSettings> = prefs.settingsFlow.stateIn(
@@ -53,14 +58,28 @@ class FlowViewModel : ViewModel() {
     val engineState = app.coordinator.engineState
     val downloads = app.modelManager.downloads
     val installedModels = app.modelManager.installedVariants
+    val isVaultLocked = app.biometricLock.isVaultLocked
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val history: StateFlow<List<DictationEntryEntity>> = _searchQuery.flatMapLatest { q ->
-        if (q.isBlank()) db.dictationDao().observeRecent(200) else db.dictationDao().search(q)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    // Decrypt encrypted Room transcripts off the main thread & filter in memory so search stays instant!
+    private val decryptedRecent = db.dictationDao().observeRecent(250)
+        .map { list -> list.map { it.decryptedWith(vault) } }
+        .flowOn(Dispatchers.Default)
+
+    val history: StateFlow<List<DictationEntryEntity>> = combine(
+        decryptedRecent,
+        _searchQuery
+    ) { entries, q ->
+        if (q.isBlank()) entries
+        else entries.filter {
+            it.finalText.contains(q, ignoreCase = true) ||
+                it.rawTranscript.contains(q, ignoreCase = true) ||
+                (it.targetAppLabel?.contains(q, ignoreCase = true) == true)
+        }
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val totalWords: StateFlow<Long> = db.dictationDao().observeTotalWords()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
@@ -86,6 +105,33 @@ class FlowViewModel : ViewModel() {
     private val _autoLearnSuggestion = MutableStateFlow<Pair<String, String>?>(null)
     val autoLearnSuggestion: StateFlow<Pair<String, String>?> = _autoLearnSuggestion.asStateFlow()
 
+    // Cached off-main-thread hardware & storage telemetry (zero main-thread disk walk during Compose render!)
+    private val _hardwareInfo = MutableStateFlow(DeviceHardwareInfo())
+    val hardwareInfo: StateFlow<DeviceHardwareInfo> = _hardwareInfo.asStateFlow()
+
+    private val _modelStorageBytes = MutableStateFlow(0L)
+    val modelStorageBytes: StateFlow<Long> = _modelStorageBytes.asStateFlow()
+
+    init {
+        refreshSystemTelemetry()
+        viewModelScope.launch {
+            installedModels.collect { refreshModelStorageAsync() }
+        }
+    }
+
+    fun refreshSystemTelemetry() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _hardwareInfo.value = computeHardwareInfo(app)
+            _modelStorageBytes.value = app.modelManager.getTotalStorageUsedBytes()
+        }
+    }
+
+    private fun refreshModelStorageAsync() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _modelStorageBytes.value = app.modelManager.getTotalStorageUsedBytes()
+        }
+    }
+
     fun updateSettings(transform: (FlowSettings) -> FlowSettings) {
         viewModelScope.launch {
             prefs.update(transform)
@@ -107,6 +153,7 @@ class FlowViewModel : ViewModel() {
     fun downloadModel(variant: CohereModelVariant) {
         app.modelManager.startDownload(variant) { ok ->
             if (ok) {
+                refreshModelStorageAsync()
                 viewModelScope.launch {
                     val cur = prefs.current()
                     if (cur.selectedModel == variant && cur.keepModelWarmInRam) {
@@ -126,7 +173,8 @@ class FlowViewModel : ViewModel() {
             if (app.onnxEngine.activeVariant == variant) {
                 app.onnxEngine.unload()
             }
-            app.modelManager.deleteModel(variant)
+            withContext(Dispatchers.IO) { app.modelManager.deleteModel(variant) }
+            refreshModelStorageAsync()
         }
     }
 
@@ -164,9 +212,7 @@ class FlowViewModel : ViewModel() {
 
     fun checkAutoLearn(original: String, edited: String) {
         val candidate = dictEngine.detectAutoLearnCandidate(original, edited)
-        if (candidate != null) {
-            _autoLearnSuggestion.value = candidate
-        }
+        if (candidate != null) _autoLearnSuggestion.value = candidate
     }
 
     fun dismissAutoLearn() {
@@ -212,16 +258,40 @@ class FlowViewModel : ViewModel() {
 
     fun deleteHistoryEntry(entry: DictationEntryEntity) {
         viewModelScope.launch(Dispatchers.IO) {
-            entry.audioFilePath?.let { path -> runCatching { java.io.File(path).delete() } }
+            entry.audioFilePath?.let { path -> vault.secureShredFile(File(path)) }
             db.dictationDao().delete(entry)
         }
     }
 
     fun clearHistory() {
-        viewModelScope.launch(Dispatchers.IO) { db.dictationDao().clearAll() }
+        viewModelScope.launch { app.coordinator.panicWipeAllData() }
     }
 
-    fun copyText(text: String) = app.coordinator.copyToClipboard(text)
+    fun panicWipeAll(onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            app.coordinator.panicWipeAllData()
+            onDone()
+        }
+    }
+
+    /** Decrypts an encrypted `.wav.enc` recording to a short-lived cache file for MediaPlayer playback. */
+    suspend fun prepareDecryptedPlaybackFile(encPath: String): File? = withContext(Dispatchers.IO) {
+        val f = File(encPath)
+        if (!f.exists()) return@withContext null
+        runCatching { vault.decryptToEphemeralCacheFile(f, app.cacheDir) }.getOrNull()
+    }
+
+    fun shredTempPlaybackFile(file: File?) {
+        if (file == null) return
+        viewModelScope.launch(Dispatchers.IO) { vault.secureShredFile(file) }
+    }
+
+    fun copyText(text: String) {
+        viewModelScope.launch {
+            val sensitive = prefs.current().sensitiveClipboard
+            app.coordinator.copyToClipboard(text, sensitive)
+        }
+    }
 
     fun startKeepWarmService(context: Context) {
         FlowEngineService.startResident(context)
@@ -231,40 +301,45 @@ class FlowViewModel : ViewModel() {
         FlowEngineService.stop(context)
     }
 
-    fun readHardwareInfo(context: Context): DeviceHardwareInfo {
+    fun hasSharedStorageAccess(): Boolean = app.modelManager.hasSharedStorageAccess()
+
+    fun hasPrivateModelsToMigrate(): Boolean = app.modelManager.hasPrivateModelsToMigrate()
+
+    fun isBiometricAvailable(): Boolean = app.biometricLock.isBiometricAvailable()
+
+    fun isVaultHardwareBacked(): Boolean = vault.isStrongBoxOrTeeReady
+
+    fun lockVaultNow() = app.biometricLock.lockNow()
+
+    fun refreshInstalledModels() {
+        viewModelScope.launch(Dispatchers.IO) {
+            app.modelManager.refreshInstalledModels()
+            _modelStorageBytes.value = app.modelManager.getTotalStorageUsedBytes()
+        }
+    }
+
+    fun migratePrivateModelsToSharedVault(onDone: (Int) -> Unit = {}) {
+        viewModelScope.launch {
+            val count = app.modelManager.migratePrivateModelsToShared()
+            refreshModelStorageAsync()
+            onDone(count)
+        }
+    }
+
+    private fun computeHardwareInfo(context: Context): DeviceHardwareInfo {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val memInfo = ActivityManager.MemoryInfo()
         am.getMemoryInfo(memInfo)
 
         val stat = StatFs(Environment.getDataDirectory().path)
-        val totalStorage = stat.totalBytes / (1024f * 1024f * 1024f)
-        val availStorage = stat.availableBytes / (1024f * 1024f * 1024f)
-
         return DeviceHardwareInfo(
             modelName = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}",
             totalRamGb = memInfo.totalMem / (1024f * 1024f * 1024f),
             availRamGb = memInfo.availMem / (1024f * 1024f * 1024f),
-            totalStorageGb = totalStorage,
-            availStorageGb = availStorage,
+            totalStorageGb = stat.totalBytes / (1024f * 1024f * 1024f),
+            availStorageGb = stat.availableBytes / (1024f * 1024f * 1024f),
             cpuCores = Runtime.getRuntime().availableProcessors()
         )
-    }
-
-    fun totalModelStorageBytes(): Long = app.modelManager.getTotalStorageUsedBytes()
-
-    fun hasSharedStorageAccess(): Boolean = app.modelManager.hasSharedStorageAccess()
-
-    fun activeStoragePath(): String = app.modelManager.activeStorageDisplayPath()
-
-    fun hasPrivateModelsToMigrate(): Boolean = app.modelManager.hasPrivateModelsToMigrate()
-
-    fun refreshInstalledModels() = app.modelManager.refreshInstalledModels()
-
-    fun migratePrivateModelsToSharedVault(onDone: (Int) -> Unit = {}) {
-        viewModelScope.launch {
-            val count = app.modelManager.migratePrivateModelsToShared()
-            onDone(count)
-        }
     }
 
     private fun startOfTodayMs(): Long {

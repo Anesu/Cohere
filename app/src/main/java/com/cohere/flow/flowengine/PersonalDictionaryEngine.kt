@@ -15,18 +15,30 @@ data class DictionaryRule(
  */
 class PersonalDictionaryEngine {
 
+    private val regexCache = object : LinkedHashMap<Pair<String, Boolean>, Regex>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, Boolean>, Regex>?): Boolean = size > 256
+    }
+
+    private fun compiledPattern(spoken: String, caseSensitive: Boolean): Regex {
+        val key = spoken to caseSensitive
+        return synchronized(regexCache) {
+            regexCache.getOrPut(key) {
+                val escaped = Regex.escape(spoken)
+                val options = if (caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE)
+                Regex("""(?<!\w)$escaped(?!\w)""", options)
+            }
+        }
+    }
+
     fun apply(text: String, rules: List<DictionaryRule>): String {
         if (text.isBlank() || rules.isEmpty()) return text
         var result = text
-        // Apply longer spoken phrases first so multi-word entries take precedence over single words
         val sorted = rules.sortedByDescending { it.spokenForm.length }
         for (rule in sorted) {
             val spoken = rule.spokenForm.trim()
             val target = rule.replacement.trim()
             if (spoken.isEmpty() || target.isEmpty()) continue
-            val escaped = Regex.escape(spoken)
-            val options = if (rule.caseSensitive) emptySet() else setOf(RegexOption.IGNORE_CASE)
-            val pattern = Regex("""(?<!\w)$escaped(?!\w)""", options)
+            val pattern = compiledPattern(spoken, rule.caseSensitive)
             result = pattern.replace(result, Regex.escapeReplacement(target))
         }
         return result

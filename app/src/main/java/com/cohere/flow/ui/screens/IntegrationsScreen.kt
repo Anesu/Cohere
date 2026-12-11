@@ -36,16 +36,24 @@ import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HeadsetMic
 import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.ScreenshotMonitor
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -54,6 +62,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -85,7 +94,8 @@ import com.cohere.flow.ui.theme.GoldenSpace
 fun IntegrationsScreen(
     viewModel: FlowViewModel,
     onRequestMicPermission: () -> Unit,
-    onRequestNotificationPermission: () -> Unit
+    onRequestNotificationPermission: () -> Unit,
+    onVerifyBiometric: (onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit = { ok, _ -> ok() }
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
@@ -96,8 +106,41 @@ fun IntegrationsScreen(
     val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     val batteryUnrestricted = pm.isIgnoringBatteryOptimizations(context.packageName)
     val hasSharedVault = viewModel.hasSharedStorageAccess()
+    val biometricAvailable = remember { viewModel.isBiometricAvailable() }
+    val vaultHardwareBacked = remember { viewModel.isVaultHardwareBacked() }
 
     var showA11yUnlockCard by remember(a11yConnected) { mutableStateOf(!a11yConnected) }
+    var showPanicWipeDialog by remember { mutableStateOf(false) }
+    var biometricNotice by remember { mutableStateOf<String?>(null) }
+
+    if (showPanicWipeDialog) {
+        AlertDialog(
+            onDismissRequest = { showPanicWipeDialog = false },
+            containerColor = FlowColors.SurfaceCard,
+            title = { Text("Panic Wipe Vault?", color = FlowColors.TerracottaPulse) },
+            text = {
+                Text(
+                    "Immediately deletes every encrypted transcript and securely zero-overwrites all archived audio files. Models in Models > Cohere are kept.",
+                    color = FlowColors.TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.panicWipeAll()
+                        showPanicWipeDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = FlowColors.TerracottaPulse,
+                        contentColor = FlowColors.TextPrimary
+                    )
+                ) { Text("Wipe Now") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPanicWipeDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -116,7 +159,7 @@ fun IntegrationsScreen(
                 color = FlowColors.SoapstoneGold
             )
             Text(
-                text = "Pill, Keys & Vault",
+                text = "Vault, Pill & Keys",
                 style = MaterialTheme.typography.headlineMedium,
                 color = FlowColors.TextPrimary
             )
@@ -239,6 +282,223 @@ fun IntegrationsScreen(
                         modifier = Modifier.weight(1f)
                     ) { Text("2. Accessibility") }
                 }
+            }
+        }
+
+        // Security & Privacy Vault (Ultrasonic Fingerprint Lock + StrongBox/TEE AES-256-GCM)
+        DisclosureSection(
+            title = "Security & Privacy Vault",
+            badge = if (settings.biometricLockEnabled) "Locked · AES-256" else if (vaultHardwareBacked) "AES-256" else "Vault",
+            icon = Icons.Rounded.Security,
+            initiallyExpanded = true
+        ) {
+            // Hardware Keystore Status Strip
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(GoldenSpace.sm))
+                    .background(FlowColors.BgObsidian.copy(alpha = 0.75f))
+                    .border(
+                        1.dp,
+                        if (vaultHardwareBacked) FlowColors.MalachiteReady.copy(alpha = 0.55f) else FlowColors.BorderSubtle,
+                        RoundedCornerShape(GoldenSpace.sm)
+                    )
+                    .padding(horizontal = GoldenSpace.md, vertical = GoldenSpace.sm),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (vaultHardwareBacked) FlowColors.MalachiteReady else FlowColors.SoapstoneGold)
+                    )
+                    Spacer(Modifier.width(GoldenSpace.sm))
+                    Text(
+                        text = if (vaultHardwareBacked) "StrongBox / TEE · AES-256-GCM" else "AES-256-GCM Vault",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = FlowColors.TextPrimary
+                    )
+                }
+                if (settings.biometricLockEnabled) {
+                    Text(
+                        text = "Lock Now",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = FlowColors.SoapstoneGold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(FlowColors.SurfacePlinth)
+                            .clickable { viewModel.lockVaultNow() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            // Ultrasonic Fingerprint Vault Lock
+            CompactToggleRow(
+                title = "Fingerprint Vault Lock",
+                checked = settings.biometricLockEnabled,
+                onCheckedChange = { wantEnable ->
+                    biometricNotice = null
+                    if (wantEnable) {
+                        if (!biometricAvailable) {
+                            biometricNotice = "Enroll a fingerprint or screen lock in Android Settings first."
+                        } else {
+                            onVerifyBiometric(
+                                {
+                                    viewModel.updateSettings { it.copy(biometricLockEnabled = true) }
+                                },
+                                { err -> biometricNotice = err }
+                            )
+                        }
+                    } else {
+                        onVerifyBiometric(
+                            {
+                                viewModel.updateSettings { it.copy(biometricLockEnabled = false) }
+                            },
+                            { err -> biometricNotice = err }
+                        )
+                    }
+                },
+                icon = Icons.Rounded.Fingerprint,
+                hint = "Locks Cohere transcripts, audio vault, dictionary & keys behind S26 Ultra ultrasonic fingerprint."
+            )
+
+            biometricNotice?.let { msg ->
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FlowColors.TerracottaPulse
+                )
+            }
+
+            // Auto-Lock Timeout Pills
+            AnimatedVisibility(visible = settings.biometricLockEnabled) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Auto-Lock Timeout",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FlowColors.TextSecondary
+                    )
+                    val timeoutOptions = listOf(0 to "Now", 60 to "1m", 300 to "5m", 900 to "15m")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
+                    ) {
+                        timeoutOptions.forEach { (sec, label) ->
+                            val chosen = settings.biometricTimeoutSec == sec
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(GoldenSpace.sm))
+                                    .background(if (chosen) FlowColors.SoapstoneGold else FlowColors.SurfaceElevated)
+                                    .clickable { viewModel.updateSettings { it.copy(biometricTimeoutSec = sec) } }
+                                    .padding(vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (chosen) FlowColors.BgObsidian else FlowColors.TextPrimary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            CompactToggleRow(
+                title = "Screen Privacy (FLAG_SECURE)",
+                checked = settings.screenPrivacyFlagSecure,
+                onCheckedChange = { v -> viewModel.updateSettings { it.copy(screenPrivacyFlagSecure = v) } },
+                icon = Icons.Rounded.ScreenshotMonitor,
+                hint = "Blocks screenshots, screen recorders & blanks Recents app preview."
+            )
+
+            CompactToggleRow(
+                title = "Zero-Retention Incognito",
+                checked = settings.incognitoMode,
+                onCheckedChange = { v -> viewModel.updateSettings { it.copy(incognitoMode = v) } },
+                icon = Icons.Rounded.VisibilityOff,
+                hint = "Never writes transcripts or audio to storage. Dictates directly & forgets."
+            )
+
+            CompactToggleRow(
+                title = "Block Mic When Phone Locked",
+                checked = settings.blockDictationWhenDeviceLocked,
+                onCheckedChange = { v -> viewModel.updateSettings { it.copy(blockDictationWhenDeviceLocked = v) } },
+                icon = Icons.Rounded.MicOff,
+                hint = "Ignores Side Button, Volume & Headset triggers while S26 Ultra keyguard is locked."
+            )
+
+            CompactToggleRow(
+                title = "Private Clipboard Flag",
+                checked = settings.sensitiveClipboard,
+                onCheckedChange = { v -> viewModel.updateSettings { it.copy(sensitiveClipboard = v) } },
+                icon = Icons.Rounded.Lock,
+                hint = "Marks copied thoughts EXTRA_IS_SENSITIVE so One UI hides clipboard popups."
+            )
+
+            CompactToggleRow(
+                title = "Allow External Broadcasts",
+                checked = settings.allowExternalAutomation,
+                onCheckedChange = { v -> viewModel.updateSettings { it.copy(allowExternalAutomation = v) } },
+                icon = Icons.Rounded.Bolt,
+                hint = "Off by default so third-party apps cannot silently trigger your microphone."
+            )
+
+            // Auto-Shred Retention Pills
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Auto-Shred Retention",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FlowColors.TextSecondary
+                )
+                val shredOptions = listOf(0 to "Off", 1 to "24h", 7 to "7d", 30 to "30d")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
+                ) {
+                    shredOptions.forEach { (days, label) ->
+                        val chosen = settings.autoShredDays == days
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(GoldenSpace.sm))
+                                .background(if (chosen) FlowColors.SoapstoneGold else FlowColors.SurfaceElevated)
+                                .clickable { viewModel.updateSettings { it.copy(autoShredDays = days) } }
+                                .padding(vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
+                                color = if (chosen) FlowColors.BgObsidian else FlowColors.TextPrimary
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(4.dp))
+
+            // Panic Wipe Action
+            OutlinedButton(
+                onClick = { showPanicWipeDialog = true },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteForever,
+                    contentDescription = null,
+                    tint = FlowColors.TerracottaPulse,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(GoldenSpace.sm))
+                Text("Panic Wipe All History & Audio", color = FlowColors.TerracottaPulse)
             }
         }
 

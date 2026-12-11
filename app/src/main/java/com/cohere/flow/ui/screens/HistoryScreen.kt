@@ -15,16 +15,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +43,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +57,7 @@ import com.cohere.flow.ui.components.ChevronFriezeDivider
 import com.cohere.flow.ui.components.StoneCard
 import com.cohere.flow.ui.theme.FlowColors
 import com.cohere.flow.ui.theme.GoldenSpace
+import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -61,32 +68,86 @@ import java.util.Locale
 fun HistoryScreen(viewModel: FlowViewModel) {
     val entries by viewModel.history.collectAsState()
     val query by viewModel.searchQuery.collectAsState()
+    val scope = rememberCoroutineScope()
 
     var playingEntryId by remember { mutableStateOf<Long?>(null) }
     var expandedId by remember { mutableStateOf<Long?>(null) }
+    var currentTempAudioFile by remember { mutableStateOf<File?>(null) }
+    var showClearConfirm by remember { mutableStateOf(false) }
     val mediaPlayer = remember { MediaPlayer() }
+    val vaultReady = remember { viewModel.isVaultHardwareBacked() }
 
-    DisposableEffect(Unit) {
-        onDispose { runCatching { mediaPlayer.release() } }
+    fun shredActiveTempFile() {
+        val prev = currentTempAudioFile
+        currentTempAudioFile = null
+        viewModel.shredTempPlaybackFile(prev)
     }
 
-    fun playAudioAt(entry: DictationEntryEntity, seekMs: Int = 0) {
-        val path = entry.audioFilePath ?: return
-        if (!File(path).exists()) return
-        runCatching {
-            mediaPlayer.reset()
-            mediaPlayer.setDataSource(path)
-            mediaPlayer.prepare()
-            if (seekMs > 0) mediaPlayer.seekTo(seekMs)
-            mediaPlayer.setOnCompletionListener { playingEntryId = null }
-            mediaPlayer.start()
-            playingEntryId = entry.id
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { mediaPlayer.release() }
+            shredActiveTempFile()
         }
     }
 
     fun stopAudio() {
         runCatching { if (mediaPlayer.isPlaying) mediaPlayer.stop() }
         playingEntryId = null
+        shredActiveTempFile()
+    }
+
+    fun playAudioAt(entry: DictationEntryEntity, seekMs: Int = 0) {
+        val path = entry.audioFilePath ?: return
+        scope.launch {
+            stopAudio()
+            val decryptedFile = viewModel.prepareDecryptedPlaybackFile(path) ?: return@launch
+            currentTempAudioFile = decryptedFile
+            runCatching {
+                mediaPlayer.reset()
+                mediaPlayer.setDataSource(decryptedFile.absolutePath)
+                mediaPlayer.prepare()
+                if (seekMs > 0) mediaPlayer.seekTo(seekMs)
+                mediaPlayer.setOnCompletionListener {
+                    playingEntryId = null
+                    shredActiveTempFile()
+                }
+                mediaPlayer.start()
+                playingEntryId = entry.id
+            }.onFailure {
+                playingEntryId = null
+                shredActiveTempFile()
+            }
+        }
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            containerColor = FlowColors.SurfaceCard,
+            title = { Text("Shred All History?", color = FlowColors.TextPrimary) },
+            text = {
+                Text(
+                    "Permanently deletes all encrypted transcripts and securely zero-shreds all archived voice recordings.",
+                    color = FlowColors.TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        stopAudio()
+                        viewModel.clearHistory()
+                        showClearConfirm = false
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = FlowColors.TerracottaPulse,
+                        contentColor = FlowColors.TextPrimary
+                    )
+                ) { Text("Shred All") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) { Text("Cancel") }
+            }
+        )
     }
 
     Column(
@@ -100,14 +161,39 @@ fun HistoryScreen(viewModel: FlowViewModel) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = "History",
-                style = MaterialTheme.typography.headlineMedium,
-                color = FlowColors.TextPrimary
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "History",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = FlowColors.TextPrimary
+                )
+                if (vaultReady) {
+                    Spacer(Modifier.width(GoldenSpace.sm))
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(FlowColors.MalachiteDeep.copy(alpha = 0.65f))
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = "AES-256 Encrypted",
+                            tint = FlowColors.MalachiteReady,
+                            modifier = Modifier.size(11.dp)
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            text = "AES-256",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FlowColors.MalachiteReady
+                        )
+                    }
+                }
+            }
             if (entries.isNotEmpty()) {
-                TextButton(onClick = { viewModel.clearHistory() }) {
-                    Text("Clear", color = FlowColors.TextSecondary)
+                TextButton(onClick = { showClearConfirm = true }) {
+                    Text("Shred", color = FlowColors.TerracottaPulse)
                 }
             }
         }

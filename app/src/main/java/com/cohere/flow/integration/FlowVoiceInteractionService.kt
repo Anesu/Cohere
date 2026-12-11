@@ -2,6 +2,7 @@ package com.cohere.flow.integration
 
 import android.app.Activity
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.service.voice.VoiceInteractionService
 import android.service.voice.VoiceInteractionSession
@@ -11,7 +12,7 @@ import com.cohere.flow.CohereFlowApp
 
 /**
  * Handles `android.intent.action.ASSIST` & `VOICE_COMMAND`:
- * Powers Galaxy S26 Ultra Side Button Press-and-Hold (when Cohere Flow is set as Digital Assistant App)
+ * Powers Galaxy S26 Ultra Side Button Press-and-Hold (when Cohere is set as Digital Assistant App)
  * and Bluetooth headset voice assistant buttons!
  */
 class AssistTriggerActivity : Activity() {
@@ -19,7 +20,12 @@ class AssistTriggerActivity : Activity() {
         super.onCreate(savedInstanceState)
         CohereFlowApp.instance.coordinator.toggleDictation(commandMode = false)
         finish()
-        overridePendingTransition(0, 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
     }
 }
 

@@ -126,6 +126,30 @@ class FlowEngineService : Service() {
 
     private fun observeStateAndOverlay() {
         val app = CohereFlowApp.instance
+
+        // 1. Low-frequency notification updates ONLY on state/model transitions (eliminates 30fps Binder IPC!)
+        serviceScope.launch {
+            combine(
+                app.coordinator.sessionState,
+                app.preferences.settingsFlow
+            ) { session, settings ->
+                when (session) {
+                    is FlowSessionState.Recording ->
+                        if (session.isCommandMode) "Listening for Voice Command..." else "Listening · ${settings.selectedModel.family.paramCount}"
+                    is FlowSessionState.Transcribing -> session.statusText
+                    is FlowSessionState.Completed -> "Inserted (${session.latencyMs}ms · ${"%.1f".format(session.rtfx)}×)"
+                    is FlowSessionState.Error -> session.message
+                    FlowSessionState.Idle -> "${settings.selectedModel.displayName} · Ready"
+                }
+            }.collect { subtitle ->
+                if (subtitle != lastNotificationSubtitle) {
+                    lastNotificationSubtitle = subtitle
+                    updateNotification(subtitle)
+                }
+            }
+        }
+
+        // 2. Overlay visibility & 30fps waveform rendering (only runs UI draw while overlay is active)
         serviceScope.launch {
             combine(
                 app.coordinator.sessionState,
@@ -135,18 +159,6 @@ class FlowEngineService : Service() {
             ) { session, telemetry, settings, fieldFocused ->
                 Quad(session, telemetry, settings, fieldFocused)
             }.collect { (session, telemetry, settings, fieldFocused) ->
-                // Update notification text
-                val subtitle = when (session) {
-                    is FlowSessionState.Recording ->
-                        if (session.isCommandMode) "Listening for Voice Command..." else "Listening • ${settings.selectedModel.family.paramCount}"
-                    is FlowSessionState.Transcribing -> session.statusText
-                    is FlowSessionState.Completed -> "Inserted (${session.latencyMs}ms • ${"%.1f".format(session.rtfx)}x)"
-                    is FlowSessionState.Error -> session.message
-                    FlowSessionState.Idle -> "${settings.selectedModel.displayName} • Ready"
-                }
-                updateNotification(subtitle)
-
-                // Auto-show / auto-hide overlay on text field focus if configured
                 if (settings.overlayEnabled && Settings.canDrawOverlays(this@FlowEngineService)) {
                     val shouldShow = !settings.autoShowOverlayOnFocus ||
                         fieldFocused ||
@@ -159,10 +171,14 @@ class FlowEngineService : Service() {
                         isOverlayVisible = false
                     }
                 }
-                overlayManager.render(session, telemetry, settings)
+                if (overlayManager.isShowing) {
+                    overlayManager.render(session, telemetry, settings)
+                }
             }
         }
     }
+
+    private var lastNotificationSubtitle: String = ""
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {

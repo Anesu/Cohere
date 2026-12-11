@@ -4,11 +4,12 @@ import android.Manifest
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,15 +33,19 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
 import com.cohere.flow.service.FlowEngineService
 import com.cohere.flow.ui.FlowViewModel
 import com.cohere.flow.ui.screens.FlowToolsScreen
@@ -48,12 +53,22 @@ import com.cohere.flow.ui.screens.HistoryScreen
 import com.cohere.flow.ui.screens.IntegrationsScreen
 import com.cohere.flow.ui.screens.ModelsScreen
 import com.cohere.flow.ui.screens.StudioScreen
+import com.cohere.flow.ui.screens.VaultLockScreen
 import com.cohere.flow.ui.theme.CohereFlowTheme
 import com.cohere.flow.ui.theme.FlowColors
+import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
 
     private val viewModel: FlowViewModel by viewModels()
+
+    @Volatile
+    private var latestBiometricLockEnabled: Boolean = false
+
+    @Volatile
+    private var latestBiometricTimeoutSec: Int = 60
+
+    private val vaultGateReady = mutableStateOf(false)
 
     private val micPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -69,6 +84,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Default-secure: shield Recents & screenshots from the first frame until settings say otherwise
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
         handleDeepLink(intent)
 
@@ -80,46 +97,117 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             CohereFlowTheme {
+                val settings by viewModel.settings.collectAsState()
+                val isVaultLocked by viewModel.isVaultLocked.collectAsState()
+                val gateReady by vaultGateReady
                 var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+                var lockError by remember { mutableStateOf<String?>(null) }
 
-                Scaffold(
-                    containerColor = FlowColors.BgObsidian,
-                    bottomBar = {
-                        MonolithFloatingDock(
-                            selectedTab = selectedTab,
-                            onSelectTab = { selectedTab = it }
+                LaunchedEffect(settings.screenPrivacyFlagSecure) {
+                    if (settings.screenPrivacyFlagSecure) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                }
+
+                LaunchedEffect(settings.biometricLockEnabled, settings.biometricTimeoutSec) {
+                    latestBiometricLockEnabled = settings.biometricLockEnabled
+                    latestBiometricTimeoutSec = settings.biometricTimeoutSec
+                }
+
+                when {
+                    !gateReady -> {
+                        // Zero-flash obsidian veil while DataStore confirms lock preference (~1ms)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(FlowColors.BgObsidian)
                         )
                     }
-                ) { innerPadding ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding)
-                    ) {
-                        when (selectedTab) {
-                            0 -> StudioScreen(
-                                viewModel = viewModel,
-                                onNavigateToModels = { selectedTab = 1 },
-                                onNavigateToIntegrations = { selectedTab = 4 }
-                            )
-                            1 -> ModelsScreen(viewModel = viewModel)
-                            2 -> FlowToolsScreen(viewModel = viewModel)
-                            3 -> HistoryScreen(viewModel = viewModel)
-                            4 -> IntegrationsScreen(
-                                viewModel = viewModel,
-                                onRequestMicPermission = {
-                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                },
-                                onRequestNotificationPermission = {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    }
+                    isVaultLocked -> {
+                        VaultLockScreen(
+                            errorMessage = lockError,
+                            onRequestUnlock = {
+                                lockError = null
+                                CohereFlowApp.instance.biometricLock.promptUnlock(
+                                    activity = this@MainActivity,
+                                    onError = { msg -> lockError = msg }
+                                )
+                            }
+                        )
+                    }
+                    else -> {
+                        Scaffold(
+                            containerColor = FlowColors.BgObsidian,
+                            bottomBar = {
+                                MonolithFloatingDock(
+                                    selectedTab = selectedTab,
+                                    onSelectTab = { selectedTab = it }
+                                )
+                            }
+                        ) { innerPadding ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(innerPadding)
+                            ) {
+                                when (selectedTab) {
+                                    0 -> StudioScreen(
+                                        viewModel = viewModel,
+                                        onNavigateToModels = { selectedTab = 1 },
+                                        onNavigateToIntegrations = { selectedTab = 4 }
+                                    )
+                                    1 -> ModelsScreen(viewModel = viewModel)
+                                    2 -> FlowToolsScreen(viewModel = viewModel)
+                                    3 -> HistoryScreen(viewModel = viewModel)
+                                    4 -> IntegrationsScreen(
+                                        viewModel = viewModel,
+                                        onRequestMicPermission = {
+                                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        },
+                                        onRequestNotificationPermission = {
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                            }
+                                        },
+                                        onVerifyBiometric = { onSuccess, onError ->
+                                            CohereFlowApp.instance.biometricLock.promptUnlock(
+                                                activity = this@MainActivity,
+                                                onError = onError,
+                                                onSuccess = onSuccess
+                                            )
+                                        }
+                                    )
                                 }
-                            )
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        lifecycleScope.launch {
+            val s = CohereFlowApp.instance.preferences.current()
+            latestBiometricLockEnabled = s.biometricLockEnabled
+            latestBiometricTimeoutSec = s.biometricTimeoutSec
+            CohereFlowApp.instance.biometricLock.onAppForegrounded(
+                lockEnabled = s.biometricLockEnabled,
+                timeoutSec = s.biometricTimeoutSec
+            )
+            vaultGateReady.value = true
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        val lock = CohereFlowApp.instance.biometricLock
+        lock.onAppBackgrounded(latestBiometricLockEnabled)
+        if (latestBiometricLockEnabled && latestBiometricTimeoutSec == 0) {
+            lock.lockNow()
         }
     }
 

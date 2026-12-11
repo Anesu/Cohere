@@ -78,7 +78,8 @@ fun ModelsScreen(viewModel: FlowViewModel) {
     val downloads by viewModel.downloads.collectAsState()
     val engineState by viewModel.engineState.collectAsState()
 
-    val hwInfo = remember { viewModel.readHardwareInfo(context) }
+    val hwInfo by viewModel.hardwareInfo.collectAsState()
+    val modelStorageBytes by viewModel.modelStorageBytes.collectAsState()
     var selectedFamily by remember(settings.selectedModel) { mutableStateOf(settings.selectedModel.family) }
     var selectedPrecision by remember(settings.selectedModel) { mutableStateOf(settings.selectedModel.precision) }
     var migrating by remember { mutableStateOf(false) }
@@ -92,7 +93,7 @@ fun ModelsScreen(viewModel: FlowViewModel) {
     val isInstalled = focusedVariant in installed
     val isSelectedActive = settings.selectedModel == focusedVariant
     val dl = downloads[focusedVariant]
-    val usedMb = viewModel.totalModelStorageBytes() / (1024 * 1024)
+    val usedMb = modelStorageBytes / (1024 * 1024)
 
     Column(
         modifier = Modifier
@@ -518,7 +519,8 @@ fun ModelsScreen(viewModel: FlowViewModel) {
                 OutlinedTextField(
                     value = settings.remoteApiKey,
                     onValueChange = { v -> viewModel.updateSettings { it.copy(remoteApiKey = v) } },
-                    label = { Text("API Key") },
+                    label = { Text("API Key (AES-256 Vaulted)") },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
