@@ -62,6 +62,10 @@ data class FlowSettings(
     val overlayEnabled: Boolean = true,
     val autoShowOverlayOnFocus: Boolean = false,
     val dockOverlayToEdge: Boolean = true,
+    val overlayOpacity: Float = 0.94f,          // 0.25f .. 1.0f active pill opacity
+    val overlayIdleOpacity: Float = 0.72f,      // 0.15f .. 1.0f ghost opacity when idle
+    val overlayScale: Float = 1.0f,             // 0.65f .. 1.50f pill resize multiplier
+    val useSharedModelStorage: Boolean = true,  // Prefer Internal storage > Models > Cohere when granted
     val hapticFeedback: Boolean = true,
     val soundCues: Boolean = true,
     val hardwareTriggerMode: HardwareTriggerMode = HardwareTriggerMode.DOUBLE_PRESS_VOL_DOWN,
@@ -113,6 +117,10 @@ class FlowPreferences(private val context: Context) {
         val OVERLAY_ENABLED = booleanPreferencesKey("overlay_enabled")
         val AUTO_SHOW_OVERLAY = booleanPreferencesKey("auto_show_overlay")
         val DOCK_OVERLAY = booleanPreferencesKey("dock_overlay")
+        val OVERLAY_OPACITY = floatPreferencesKey("overlay_opacity")
+        val OVERLAY_IDLE_OPACITY = floatPreferencesKey("overlay_idle_opacity")
+        val OVERLAY_SCALE = floatPreferencesKey("overlay_scale")
+        val USE_SHARED_MODEL_STORAGE = booleanPreferencesKey("use_shared_model_storage")
         val HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback")
         val SOUND_CUES = booleanPreferencesKey("sound_cues")
         val HARDWARE_TRIGGER = stringPreferencesKey("hardware_trigger")
@@ -152,6 +160,10 @@ class FlowPreferences(private val context: Context) {
             overlayEnabled = p[Keys.OVERLAY_ENABLED] ?: true,
             autoShowOverlayOnFocus = p[Keys.AUTO_SHOW_OVERLAY] ?: false,
             dockOverlayToEdge = p[Keys.DOCK_OVERLAY] ?: true,
+            overlayOpacity = (p[Keys.OVERLAY_OPACITY] ?: 0.94f).coerceIn(0.25f, 1.0f),
+            overlayIdleOpacity = (p[Keys.OVERLAY_IDLE_OPACITY] ?: 0.72f).coerceIn(0.15f, 1.0f),
+            overlayScale = (p[Keys.OVERLAY_SCALE] ?: 1.0f).coerceIn(0.65f, 1.50f),
+            useSharedModelStorage = p[Keys.USE_SHARED_MODEL_STORAGE] ?: true,
             hapticFeedback = p[Keys.HAPTIC_FEEDBACK] ?: true,
             soundCues = p[Keys.SOUND_CUES] ?: true,
             hardwareTriggerMode = HardwareTriggerMode.fromId(p[Keys.HARDWARE_TRIGGER] ?: HardwareTriggerMode.DOUBLE_PRESS_VOL_DOWN.id),
@@ -194,6 +206,10 @@ class FlowPreferences(private val context: Context) {
             p[Keys.OVERLAY_ENABLED] = updated.overlayEnabled
             p[Keys.AUTO_SHOW_OVERLAY] = updated.autoShowOverlayOnFocus
             p[Keys.DOCK_OVERLAY] = updated.dockOverlayToEdge
+            p[Keys.OVERLAY_OPACITY] = updated.overlayOpacity.coerceIn(0.25f, 1.0f)
+            p[Keys.OVERLAY_IDLE_OPACITY] = updated.overlayIdleOpacity.coerceIn(0.15f, 1.0f)
+            p[Keys.OVERLAY_SCALE] = updated.overlayScale.coerceIn(0.65f, 1.50f)
+            p[Keys.USE_SHARED_MODEL_STORAGE] = updated.useSharedModelStorage
             p[Keys.HAPTIC_FEEDBACK] = updated.hapticFeedback
             p[Keys.SOUND_CUES] = updated.soundCues
             p[Keys.HARDWARE_TRIGGER] = updated.hardwareTriggerMode.id

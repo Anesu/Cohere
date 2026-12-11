@@ -232,10 +232,10 @@ class FlowEngineService : Service() {
         val mgr = getSystemService(NotificationManager::class.java)
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Cohere Flow Engine & Overlay",
+            "Cohere Engine & Pill",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Keeps Cohere Transcribe 2 warm in memory and powers the over-the-top dictation bubble."
+            description = "Keeps Cohere Transcribe 2 warm in memory and powers the over-the-top dictation pill."
             setShowBadge(false)
         }
         mgr.createNotificationChannel(channel)
@@ -270,13 +270,13 @@ class FlowEngineService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_flow_mic)
-            .setContentTitle("Cohere Flow")
+            .setContentTitle("Cohere")
             .setContentText(subtitle)
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(openAppPi)
             .addAction(R.drawable.ic_flow_mic, "Dictate", dictatePi)
-            .addAction(R.drawable.ic_flow_bubble, "Bubble", toggleOverlayPi)
+            .addAction(R.drawable.ic_flow_bubble, "Pill", toggleOverlayPi)
             .build()
     }
 

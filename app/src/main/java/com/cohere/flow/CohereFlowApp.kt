@@ -85,7 +85,7 @@ class CohereFlowApp : Application() {
                 listOf(
                     SnippetEntity(
                         triggerPhrase = "email sign off",
-                        expansion = "Best regards,\nSent via Cohere Flow"
+                        expansion = "Best regards,\nSent via Cohere"
                     ),
                     SnippetEntity(
                         triggerPhrase = "standup template",

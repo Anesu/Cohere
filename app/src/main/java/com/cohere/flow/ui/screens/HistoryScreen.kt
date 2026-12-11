@@ -166,7 +166,7 @@ fun HistoryScreen(viewModel: FlowViewModel) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = entry.targetAppLabel ?: "Flow",
+                                text = entry.targetAppLabel ?: "Cohere",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = FlowColors.SoapstoneGold
                             )

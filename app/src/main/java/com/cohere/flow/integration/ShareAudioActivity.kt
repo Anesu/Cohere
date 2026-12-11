@@ -81,7 +81,7 @@ class ShareAudioActivity : ComponentActivity() {
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "Cohere Transcribe 2 — Audio Import",
+                            text = "Cohere Transcribe 2",
                             style = MaterialTheme.typography.titleLarge
                         )
                         Spacer(Modifier.height(16.dp))

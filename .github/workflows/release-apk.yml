@@ -36,13 +36,13 @@ jobs:
       - name: Prepare release APK asset
         run: |
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          cp app/build/outputs/apk/debug/app-debug.apk "CohereFlow-${TAG}-S26Ultra.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "Cohere-${TAG}-S26Ultra.apk"
           echo "TAG=${TAG}" >> "$GITHUB_ENV"
 
       - name: Publish GitHub Release with APK
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
-          name: "Cohere Flow ${{ env.TAG }} — Galaxy S26 Ultra Edition"
-          files: CohereFlow-${{ env.TAG }}-S26Ultra.apk
+          name: "Cohere ${{ env.TAG }} — Dzimba Monolith (S26 Ultra)"
+          files: Cohere-${{ env.TAG }}-S26Ultra.apk
           generate_release_notes: true

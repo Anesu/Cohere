@@ -137,7 +137,7 @@ class FlowCoordinator(
     fun startDictation(commandMode: Boolean = false) {
         if (_sessionState.value is FlowSessionState.Recording || isBusy.get()) return
         if (!hasMicPermission()) {
-            _sessionState.value = FlowSessionState.Error("Microphone permission required. Open Cohere Flow to grant it.")
+            _sessionState.value = FlowSessionState.Error("Microphone permission required. Open Cohere to grant it.")
             return
         }
 
@@ -489,7 +489,7 @@ class FlowCoordinator(
 
         studioPadCallback?.let { cb ->
             cb.invoke(text)
-            return "Cohere Flow Studio"
+            return "Cohere Studio"
         }
 
         if (a11y != null && a11y.insertTextAtCursor(text)) {
@@ -519,7 +519,7 @@ class FlowCoordinator(
 
     fun copyToClipboard(text: String) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("Cohere Flow", text))
+        cm.setPrimaryClip(ClipData.newPlainText("Cohere", text))
     }
 
     private fun readClipboardText(): String {

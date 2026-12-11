@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
@@ -30,25 +31,28 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AccessibilityNew
-import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HeadsetMic
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.TouchApp
-import androidx.compose.material.icons.rounded.Vibration
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -58,6 +62,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -90,8 +95,8 @@ fun IntegrationsScreen(
     val hasOverlay = Settings.canDrawOverlays(context)
     val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     val batteryUnrestricted = pm.isIgnoringBatteryOptimizations(context.packageName)
+    val hasSharedVault = viewModel.hasSharedStorageAccess()
 
-    val readyCount = listOf(hasMic, hasOverlay, a11yConnected, batteryUnrestricted).count { it }
     var showA11yUnlockCard by remember(a11yConnected) { mutableStateOf(!a11yConnected) }
 
     Column(
@@ -99,60 +104,41 @@ fun IntegrationsScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = GoldenSpace.lg, vertical = GoldenSpace.md),
-        verticalArrangement = Arrangement.spacedBy(GoldenSpace.lg)
+        verticalArrangement = Arrangement.spacedBy(GoldenSpace.md)
     ) {
-        // Minimal Header + Readiness Counter
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        // Companion Sheet Crown: Double-Chevron Frieze + Eyebrow + Serif Title
+        ChevronFriezeDivider(height = 16.dp)
+
+        Column {
             Text(
-                text = "S26 Ultra",
+                text = "S26 ULTRA INTEGRATIONS",
+                style = MaterialTheme.typography.labelSmall,
+                color = FlowColors.SoapstoneGold
+            )
+            Text(
+                text = "Pill, Keys & Vault",
                 style = MaterialTheme.typography.headlineMedium,
                 color = FlowColors.TextPrimary
             )
-            Text(
-                text = "$readyCount / 4 Ready",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (readyCount == 4) FlowColors.MalachiteReady else FlowColors.SoapstoneGold
-            )
         }
 
-        // Visual Readiness Bar (instant status comprehension with zero prose!)
-        LinearProgressIndicator(
-            progress = { readyCount / 4f },
-            color = if (readyCount == 4) FlowColors.MalachiteReady else FlowColors.SoapstoneGold,
-            trackColor = FlowColors.SurfaceCard,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(3.dp))
-        )
-
-        // 2x2 Tactile Visual Status Grid (Icon + 2-word label + live status stone dot)
+        // Companion Sheet 2x2 Tactile Visual Status Grid
         Column(verticalArrangement = Arrangement.spacedBy(GoldenSpace.sm)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
             ) {
-                SystemStatusTile(
+                MonolithStatusTile(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Rounded.Mic,
-                    title = "Microphone",
-                    statusText = if (hasMic) "Active" else "Grant",
+                    title = "Continuous Mic",
                     active = hasMic,
                     onClick = { if (hasMic) onRequestNotificationPermission() else onRequestMicPermission() }
                 )
-                SystemStatusTile(
+                MonolithStatusTile(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Rounded.GraphicEq,
                     title = "Floating Pill",
-                    statusText = when {
-                        !hasOverlay -> "Grant"
-                        FlowEngineService.isOverlayVisible -> "Visible"
-                        else -> "Hidden"
-                    },
                     active = hasOverlay && FlowEngineService.isOverlayVisible,
                     onClick = {
                         if (!hasOverlay) {
@@ -172,19 +158,17 @@ fun IntegrationsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
             ) {
-                SystemStatusTile(
+                MonolithStatusTile(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Rounded.AccessibilityNew,
-                    title = "Injector",
-                    statusText = if (a11yConnected) "Connected" else "Unlock",
+                    title = "Injector & Keys",
                     active = a11yConnected,
                     onClick = { showA11yUnlockCard = !showA11yUnlockCard }
                 )
-                SystemStatusTile(
+                MonolithStatusTile(
                     modifier = Modifier.weight(1f),
-                    icon = Icons.Rounded.BatteryChargingFull,
-                    title = "16GB Warm",
-                    statusText = if (batteryUnrestricted) "Unrestricted" else "Exempt",
+                    icon = Icons.Rounded.Memory,
+                    title = "16GB Local Warm",
                     active = batteryUnrestricted,
                     onClick = {
                         if (!batteryUnrestricted) {
@@ -204,7 +188,7 @@ fun IntegrationsScreen(
             }
         }
 
-        // Contextual Restricted Settings Unlock Card (solves Android 14–16 sideload Accessibility lock!)
+        // Contextual Restricted Settings Unlock Card (for Android 14–16 sideloaded APKs)
         AnimatedVisibility(visible = showA11yUnlockCard) {
             StoneCard(
                 modifier = Modifier.fillMaxWidth(),
@@ -215,15 +199,12 @@ fun IntegrationsScreen(
                     Icon(Icons.Rounded.LockOpen, null, tint = FlowColors.SunlitOchre, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(GoldenSpace.sm))
                     Text(
-                        text = if (a11yConnected) "Accessibility Injector Active" else "Unlock Sideload Accessibility",
+                        text = if (a11yConnected) "Injector Connected" else "Unlock Sideload Accessibility",
                         style = MaterialTheme.typography.titleSmall,
                         color = FlowColors.SunlitOchre
                     )
                 }
-
                 Spacer(Modifier.height(GoldenSpace.sm))
-
-                // Visual 3-step micro-flow instead of a paragraph!
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -232,9 +213,7 @@ fun IntegrationsScreen(
                     StepPill(Modifier.weight(1.25f), "2", "⋮ Allow restricted")
                     StepPill(Modifier.weight(1f), "3", "Enable")
                 }
-
                 Spacer(Modifier.height(GoldenSpace.md))
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
@@ -263,29 +242,186 @@ fun IntegrationsScreen(
             }
         }
 
-        ChevronFriezeDivider(color = FlowColors.BorderSubtle)
+        // Over-the-Top Floating Pill: Live Resize & Transparency Controls (Directly Requested!)
+        StoneCard(
+            modifier = Modifier.fillMaxWidth(),
+            withMasonry = true
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.AspectRatio, null, tint = FlowColors.SoapstoneGold, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(GoldenSpace.sm))
+                    Text("Floating Pill Appearance", style = MaterialTheme.typography.titleSmall, color = FlowColors.TextPrimary)
+                }
+                Text(
+                    text = "${(settings.overlayScale * 100).toInt()}% · ${(settings.overlayOpacity * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FlowColors.SoapstoneGold
+                )
+            }
 
-        // Progressive Disclosure 1: Side Button, Digital Assistant & S Pen
+            Spacer(Modifier.height(GoldenSpace.md))
+
+            // Live miniature preview of the pill reflecting current scale & opacity
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                val previewW = (132f * settings.overlayScale).coerceIn(92f, 210f).dp
+                val previewH = (36f * settings.overlayScale).coerceIn(26f, 54f).dp
+                Row(
+                    modifier = Modifier
+                        .width(previewW)
+                        .height(previewH)
+                        .alpha(settings.overlayOpacity)
+                        .clip(RoundedCornerShape(50))
+                        .background(FlowColors.BgObsidian)
+                        .border(1.5.dp, FlowColors.SoapstoneGold, RoundedCornerShape(50))
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size((8f * settings.overlayScale).coerceIn(6f, 12f).dp)
+                            .clip(CircleShape)
+                            .background(FlowColors.TerracottaPulse)
+                    )
+                    Text("0:12", style = MaterialTheme.typography.labelSmall, color = FlowColors.TextPrimary)
+                    Icon(
+                        Icons.Rounded.Mic,
+                        contentDescription = null,
+                        tint = FlowColors.SoapstoneGold,
+                        modifier = Modifier.size((14f * settings.overlayScale).coerceIn(11f, 20f).dp)
+                    )
+                }
+            }
+
+            // Pill Size Slider (65% – 150%)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Pill Size", style = MaterialTheme.typography.bodySmall, color = FlowColors.TextSecondary)
+                Text("${(settings.overlayScale * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = FlowColors.SunlitOchre)
+            }
+            Slider(
+                value = settings.overlayScale,
+                onValueChange = { v -> viewModel.updateSettings { it.copy(overlayScale = v) } },
+                valueRange = 0.65f..1.50f,
+                colors = SliderDefaults.colors(
+                    thumbColor = FlowColors.SoapstoneGold,
+                    activeTrackColor = FlowColors.SoapstoneGold
+                )
+            )
+
+            // Active Opacity Slider (25% – 100%)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Opacity, null, tint = FlowColors.SoapstoneGold, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Active Opacity", style = MaterialTheme.typography.bodySmall, color = FlowColors.TextSecondary)
+                }
+                Text("${(settings.overlayOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = FlowColors.SunlitOchre)
+            }
+            Slider(
+                value = settings.overlayOpacity,
+                onValueChange = { v -> viewModel.updateSettings { it.copy(overlayOpacity = v) } },
+                valueRange = 0.25f..1.0f,
+                colors = SliderDefaults.colors(
+                    thumbColor = FlowColors.SoapstoneGold,
+                    activeTrackColor = FlowColors.SoapstoneGold
+                )
+            )
+
+            // Idle Ghost Transparency Slider (15% – 100%)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Idle Ghost Opacity", style = MaterialTheme.typography.bodySmall, color = FlowColors.TextSecondary)
+                Text("${(settings.overlayIdleOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = FlowColors.SunlitOchre)
+            }
+            Slider(
+                value = settings.overlayIdleOpacity,
+                onValueChange = { v -> viewModel.updateSettings { it.copy(overlayIdleOpacity = v) } },
+                valueRange = 0.15f..1.0f,
+                colors = SliderDefaults.colors(
+                    thumbColor = FlowColors.SoapstoneGold,
+                    activeTrackColor = FlowColors.SoapstoneGold
+                )
+            )
+
+            CompactToggleRow(
+                title = "Auto-Show on Focus",
+                checked = settings.autoShowOverlayOnFocus,
+                onCheckedChange = { v -> viewModel.updateSettings { it.copy(autoShowOverlayOnFocus = v) } },
+                icon = Icons.Rounded.TouchApp
+            )
+            CompactToggleRow(
+                title = "Magnetic Edge Dock",
+                checked = settings.dockOverlayToEdge,
+                onCheckedChange = { v -> viewModel.updateSettings { it.copy(dockOverlayToEdge = v) } }
+            )
+        }
+
+        // Progressive Disclosure Accordions (matching Companion Sheet thin right-chevron rows)
+        DisclosureSection(
+            title = "Model Storage Vault",
+            badge = if (hasSharedVault) "Models > Cohere" else "Private",
+            icon = Icons.Rounded.FolderOpen
+        ) {
+            Text(
+                text = if (hasSharedVault) {
+                    "Models are saved in Internal storage > Models > Cohere and persist across reinstalls."
+                } else {
+                    "Grant All Files Access so Cohere saves models to Internal storage > Models > Cohere."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = FlowColors.TextSecondary
+            )
+            if (!hasSharedVault && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Button(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                    Uri.parse("package:${context.packageName}")
+                                )
+                            )
+                        }.onFailure {
+                            context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = FlowColors.SoapstoneGold, contentColor = FlowColors.BgObsidian)
+                ) { Text("Grant Models > Cohere Access") }
+            }
+        }
+
         DisclosureSection(
             title = "Side Button & S Pen",
-            badge = "Flow Trigger",
+            badge = "Cohere Trigger",
             icon = Icons.Rounded.PowerSettingsNew
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                StepPill(Modifier.weight(1f), "2×", "Side Button")
+                StepPill(Modifier.weight(1f), "2×", "Side Key")
                 StepPill(Modifier.weight(1f), "→", "Open App")
-                StepPill(Modifier.weight(1.1f), "✦", "Flow Trigger")
+                StepPill(Modifier.weight(1.2f), "✦", "Cohere Trigger")
             }
-
-            Text(
-                text = "Also works with Good Lock RegiStar Back-Tap & S Pen Air Actions.",
-                style = MaterialTheme.typography.bodySmall,
-                color = FlowColors.TextSecondary
-            )
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
@@ -312,9 +448,8 @@ fun IntegrationsScreen(
             }
         }
 
-        // Progressive Disclosure 2: Hardware Volume Keys & Headset PTT
         DisclosureSection(
-            title = "Volume Keys & Headset",
+            title = "Hardware Keys & Haptics",
             badge = when (settings.hardwareTriggerMode) {
                 HardwareTriggerMode.DISABLED -> "Off"
                 HardwareTriggerMode.DOUBLE_PRESS_VOL_DOWN -> "2× Vol−"
@@ -322,7 +457,7 @@ fun IntegrationsScreen(
                 HardwareTriggerMode.HOLD_VOL_UP_PTT -> "Hold Vol+"
                 HardwareTriggerMode.BOTH_VOLUME_KEYS -> "Vol+ & −"
             },
-            icon = Icons.Rounded.VolumeUp
+            icon = Icons.AutoMirrored.Rounded.VolumeUp
         ) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm),
@@ -349,32 +484,11 @@ fun IntegrationsScreen(
                     )
                 }
             }
-
             CompactToggleRow(
                 title = "Headset / S Pen Key",
                 checked = settings.headsetButtonTrigger,
                 onCheckedChange = { v -> viewModel.updateSettings { it.copy(headsetButtonTrigger = v) } },
-                icon = Icons.Rounded.HeadsetMic,
-                hint = "Toggles dictation from Bluetooth headset hook or F12 remote shutter."
-            )
-        }
-
-        // Progressive Disclosure 3: Pill Behavior & Haptics
-        DisclosureSection(
-            title = "Pill & Haptics",
-            icon = Icons.Rounded.Vibration
-        ) {
-            CompactToggleRow(
-                title = "Auto-Show on Focus",
-                checked = settings.autoShowOverlayOnFocus,
-                onCheckedChange = { v -> viewModel.updateSettings { it.copy(autoShowOverlayOnFocus = v) } },
-                icon = Icons.Rounded.TouchApp,
-                hint = "Shows floating pill only when a text field is focused."
-            )
-            CompactToggleRow(
-                title = "Magnetic Edge Dock",
-                checked = settings.dockOverlayToEdge,
-                onCheckedChange = { v -> viewModel.updateSettings { it.copy(dockOverlayToEdge = v) } }
+                icon = Icons.Rounded.HeadsetMic
             )
             CompactToggleRow(
                 title = "Linear Haptics",
@@ -393,9 +507,8 @@ fun IntegrationsScreen(
             )
         }
 
-        // Progressive Disclosure 4: Companion Voice Keyboard & Routines API
         DisclosureSection(
-            title = "Voice IME & Routines",
+            title = "Voice IME & Automation",
             icon = Icons.Rounded.Keyboard
         ) {
             Row(
@@ -406,7 +519,6 @@ fun IntegrationsScreen(
                     onClick = { context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) },
                     modifier = Modifier.weight(1f)
                 ) { Text("Enable IME") }
-
                 OutlinedButton(
                     onClick = {
                         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
@@ -415,7 +527,6 @@ fun IntegrationsScreen(
                     modifier = Modifier.weight(1f)
                 ) { Text("Switch KB") }
             }
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
@@ -435,7 +546,6 @@ fun IntegrationsScreen(
                     Text(" Broadcast")
                 }
             }
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
@@ -443,12 +553,8 @@ fun IntegrationsScreen(
                 Button(
                     onClick = { viewModel.startKeepWarmService(context) },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = FlowColors.MalachiteDeep,
-                        contentColor = FlowColors.TextPrimary
-                    )
+                    colors = ButtonDefaults.buttonColors(containerColor = FlowColors.MalachiteDeep, contentColor = FlowColors.TextPrimary)
                 ) { Text("Start Engine") }
-
                 OutlinedButton(
                     onClick = { viewModel.stopKeepWarmService(context) },
                     modifier = Modifier.weight(1f)
@@ -461,18 +567,17 @@ fun IntegrationsScreen(
 }
 
 @Composable
-private fun SystemStatusTile(
+private fun MonolithStatusTile(
     modifier: Modifier,
     icon: ImageVector,
     title: String,
-    statusText: String,
     active: Boolean,
     onClick: () -> Unit
 ) {
     StoneCard(
         modifier = modifier,
         highlighted = active,
-        accentBorder = FlowColors.MalachiteReady,
+        accentBorder = FlowColors.BorderGold,
         onClick = onClick
     ) {
         Row(
@@ -483,12 +588,12 @@ private fun SystemStatusTile(
             Icon(
                 imageVector = icon,
                 contentDescription = title,
-                tint = if (active) FlowColors.SunlitOchre else FlowColors.TextSecondary,
-                modifier = Modifier.size(22.dp)
+                tint = FlowColors.SoapstoneGold,
+                modifier = Modifier.size(20.dp)
             )
             Box(
                 modifier = Modifier
-                    .size(8.dp)
+                    .size(9.dp)
                     .clip(CircleShape)
                     .background(if (active) FlowColors.MalachiteReady else FlowColors.TerracottaPulse)
             )
@@ -497,12 +602,8 @@ private fun SystemStatusTile(
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmall,
-            color = FlowColors.TextPrimary
-        )
-        Text(
-            text = statusText,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (active) FlowColors.MalachiteReady else FlowColors.SoapstoneGold
+            color = FlowColors.TextPrimary,
+            maxLines = 1
         )
     }
 }

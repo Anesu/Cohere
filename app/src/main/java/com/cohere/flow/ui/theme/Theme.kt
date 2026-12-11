@@ -12,39 +12,36 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Great Zimbabwe (Dzimba dzaMabwe — "Houses of Stone") Shona Design Palette.
- *
- * Rooted in the monumental dry-stone granite walls, carved soapstone Zimbabwe Bird (Hungwe),
- * sunlit Highveld ochre, Msasa red earth terracotta, and Zambezi granite-moss malachite.
+ * Concept A — Dzimba Monolith (Great Zimbabwe Nocturnal Granite & Carved Soapstone Gold).
  */
 object FlowColors {
-    // Dressed Granite & Basalt Stone Surfaces (Warm, tactile, AMOLED-friendly)
-    val BgObsidian = Color(0xFF0E0D0B)          // Deep Great Enclosure night granite
-    val SurfaceCard = Color(0xFF191713)         // Warm dressed granite block
-    val SurfaceElevated = Color(0xFF24201A)     // Carved stone plinth / active pill
-    val SurfacePlinth = Color(0xFF2F2921)       // Subtle raised terrace
-    val BorderSubtle = Color(0xFF3A3328)        // Mortarless stone seam
-    val BorderGold = Color(0xFF6B532B)          // Aged gold chevron hairline
+    // Dressed Granite & Basalt Stone Surfaces
+    val BgObsidian = Color(0xFF0E0D0B)          // Nocturnal basalt night sky
+    val SurfaceCard = Color(0xFF1A1814)         // Dressed dry-stone granite block
+    val SurfaceElevated = Color(0xFF23201A)     // Carved stone button / pill
+    val SurfacePlinth = Color(0xFF2E2820)       // Burnished active stone surface
+    val BorderSubtle = Color(0xFF3A3227)        // Mortarless granite seam
+    val BorderGold = Color(0xFF7B6032)          // Aged soapstone gold rim
 
-    // Shona Soapstone Gold & Highveld Ochre (Primary luminous accents)
-    val SoapstoneGold = Color(0xFFD9A756)       // Hungwe soapstone gold
-    val SunlitOchre = Color(0xFFEDC984)         // Warm Highveld sunlight highlight
-    val AgedBronze = Color(0xFF8C6226)          // Deep burnished ochre container
+    // Carved Soapstone Gold & Highveld Ochre
+    val SoapstoneGold = Color(0xFFDDA853)       // Signature Dzimba soapstone gold
+    val SunlitOchre = Color(0xFFF0D194)         // Polished specular gold highlight
+    val AgedBronze = Color(0xFF8C6226)          // Recessed carved bronze shadow
 
-    // Earth & Mineral Accents
-    val TerracottaPulse = Color(0xFFD15B38)     // Msasa red-earth recording pulse
-    val TerracottaDeep = Color(0xFF5C2112)      // Deep earth container
-    val MalachiteReady = Color(0xFF6BA37A)      // Granite-hill moss / active state
-    val MalachiteDeep = Color(0xFF1F3B28)       // Deep moss container
-    val ZambeziMist = Color(0xFF7CA7B8)         // Soft mist blue for Whisper Mode
-    val MbiraViolet = Color(0xFFB38CD9)         // Sacred twilight tone for Command Mode
+    // Earth & Mineral Signals
+    val TerracottaPulse = Color(0xFFD45B38)     // Warm terracotta recording halo
+    val TerracottaDeep = Color(0xFF5A2112)      // Deep earth container
+    val MalachiteReady = Color(0xFF6D9B78)      // Highveld granite-moss active dot
+    val MalachiteDeep = Color(0xFF1F3826)       // Deep moss badge fill
+    val ZambeziMist = Color(0xFF7CA7B8)         // Whisper mode mist accent
+    val MbiraViolet = Color(0xFFB38CD9)         // Command mode accent
 
-    // Carved Ivory & Weathered Stone Typography
+    // Carved Ivory & Weathered Stone Ink
     val TextPrimary = Color(0xFFF3EDE2)         // Warm soapstone ivory
-    val TextSecondary = Color(0xFFA89F8F)       // Weathered granite ink
-    val TextMuted = Color(0xFF6E665A)           // Recessed stone label
+    val TextSecondary = Color(0xFFA69B8A)       // Weathered stone ink
+    val TextMuted = Color(0xFF6F6659)           // Recessed stone caption
 
-    // Compatibility aliases mapped cleanly to Great Zimbabwe tokens
+    // Aliases
     val EmeraldPrimary = SoapstoneGold
     val EmeraldDeep = AgedBronze
     val VioletCommand = MbiraViolet
@@ -53,25 +50,18 @@ object FlowColors {
     val RoseRecording = TerracottaPulse
 }
 
-/**
- * Mathematical Golden Ratio (phi = 1.618) & Fibonacci spatial scale.
- */
 object GoldenSpace {
     const val PHI = 1.618f
-    const val PHI_INV = 0.618f
-    const val PHI_COMPLEMENT = 0.382f
-
     val xs = 5.dp
     val sm = 8.dp
     val md = 13.dp
     val lg = 21.dp
     val xl = 34.dp
-    val xxl = 55.dp
-    val orbPrimary = 89.dp
-    val orbSecondary = 55.dp
+    val orbPrimary = 94.dp
+    val orbSecondary = 52.dp
 }
 
-private val DzimbaTypography = Typography(
+private val MonolithTypography = Typography(
     displaySmall = TextStyle(
         fontFamily = FontFamily.Serif,
         fontWeight = FontWeight.SemiBold,
@@ -82,27 +72,27 @@ private val DzimbaTypography = Typography(
     headlineMedium = TextStyle(
         fontFamily = FontFamily.Serif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 24.sp,
-        lineHeight = 30.sp,
+        fontSize = 23.sp,
+        lineHeight = 29.sp,
         letterSpacing = (-0.2).sp
     ),
     headlineSmall = TextStyle(
         fontFamily = FontFamily.Serif,
         fontWeight = FontWeight.Medium,
-        fontSize = 21.sp,
-        lineHeight = 27.sp
+        fontSize = 20.sp,
+        lineHeight = 26.sp
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp
+        fontSize = 15.sp,
+        lineHeight = 21.sp
     ),
     titleSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
-        lineHeight = 19.sp
+        fontSize = 13.5.sp,
+        lineHeight = 18.sp
     ),
     bodyLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -131,22 +121,22 @@ private val DzimbaTypography = Typography(
     labelSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        letterSpacing = 0.5.sp
+        fontSize = 10.5.sp,
+        letterSpacing = 0.6.sp
     )
 )
 
-private val DzimbaDarkColorScheme = darkColorScheme(
+private val MonolithColorScheme = darkColorScheme(
     primary = FlowColors.SoapstoneGold,
-    onPrimary = Color(0xFF1F1606),
+    onPrimary = Color(0xFF1D1405),
     primaryContainer = FlowColors.AgedBronze,
     onPrimaryContainer = FlowColors.TextPrimary,
     secondary = FlowColors.MalachiteReady,
-    onSecondary = Color(0xFF0B1F11),
+    onSecondary = Color(0xFF0A1D10),
     secondaryContainer = FlowColors.MalachiteDeep,
     onSecondaryContainer = FlowColors.TextPrimary,
     tertiary = FlowColors.MbiraViolet,
-    onTertiary = Color(0xFF1E112E),
+    onTertiary = Color(0xFF1D102D),
     background = FlowColors.BgObsidian,
     onBackground = FlowColors.TextPrimary,
     surface = FlowColors.SurfaceCard,
@@ -161,8 +151,8 @@ private val DzimbaDarkColorScheme = darkColorScheme(
 @Composable
 fun CohereFlowTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = DzimbaDarkColorScheme,
-        typography = DzimbaTypography,
+        colorScheme = MonolithColorScheme,
+        typography = MonolithTypography,
         content = content
     )
 }

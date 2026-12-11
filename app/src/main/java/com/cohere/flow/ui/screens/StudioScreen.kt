@@ -22,13 +22,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,9 +72,11 @@ import com.cohere.flow.ui.components.DisclosureSection
 import com.cohere.flow.ui.components.MbiraWaveform
 import com.cohere.flow.ui.components.StoneCard
 import com.cohere.flow.ui.components.ZimbabweBirdCrest
+import com.cohere.flow.ui.components.graniteMasonryBackground
 import com.cohere.flow.ui.theme.FlowColors
 import com.cohere.flow.ui.theme.GoldenSpace
-import kotlin.math.max
+import java.text.NumberFormat
+import java.util.Locale
 
 @Composable
 fun StudioScreen(
@@ -112,18 +116,17 @@ fun StudioScreen(
     val isCommand = (session as? FlowSessionState.Recording)?.isCommandMode == true
     val modelInstalled = settings.selectedModel in installedModels
     val isModelWarm = engineState is CohereOnnxEngine.EngineState.Ready
-
-    val avgWpm = if (totalAudioMs > 2000L) ((totalWords * 60_000L) / totalAudioMs).toInt().coerceIn(40, 260) else 155
-    val minutesSaved = max(0, ((totalWords / 40.0) - (totalWords / max(100, avgWpm).toDouble())).toInt())
+    val avgWpm = if (totalAudioMs > 2000L) ((totalWords * 60_000L) / totalAudioMs).toInt().coerceIn(40, 260) else 158
+    val formattedWords = remember(wordsToday) { NumberFormat.getIntegerInstance(Locale.US).format(wordsToday) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = GoldenSpace.lg, vertical = GoldenSpace.md),
-        verticalArrangement = Arrangement.spacedBy(GoldenSpace.lg)
+        verticalArrangement = Arrangement.spacedBy(GoldenSpace.md)
     ) {
-        // Minimal Architectural Header: Hungwe Bird Crest + Serif Wordmark + Live Model Stone Pill
+        // Concept A Top Bar: Hungwe Crest + Gold Serif "Cohere" + Glowing "2B · Warm" Pill + Overflow
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -132,148 +135,184 @@ fun StudioScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ZimbabweBirdCrest()
                 Spacer(Modifier.width(GoldenSpace.sm))
-                Column {
-                    Text(
-                        text = "Cohere Flow",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = FlowColors.TextPrimary
-                    )
-                    Text(
-                        text = "DZIMBA · TRANSCRIBE 2",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = FlowColors.SoapstoneGold.copy(alpha = 0.78f)
-                    )
-                }
+                Text(
+                    text = "Cohere",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = FlowColors.SoapstoneGold
+                )
             }
 
-            // Single visual status pill (Malachite = warm in RAM, Gold = installed, Terracotta = needs download)
-            val statusDotColor = when {
-                !modelInstalled -> FlowColors.TerracottaPulse
-                isModelWarm -> FlowColors.MalachiteReady
-                else -> FlowColors.SoapstoneGold
-            }
-            val pillLabel = if (!modelInstalled) {
-                "Get Model"
-            } else {
-                settings.selectedModel.family.paramCount
-            }
             Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(21.dp))
-                    .background(FlowColors.SurfaceCard)
-                    .border(1.dp, statusDotColor.copy(alpha = 0.55f), RoundedCornerShape(21.dp))
-                    .clickable { onNavigateToModels() }
-                    .padding(horizontal = GoldenSpace.md, vertical = GoldenSpace.sm),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Box(
+                val dotColor = when {
+                    !modelInstalled -> FlowColors.TerracottaPulse
+                    isModelWarm -> FlowColors.MalachiteReady
+                    else -> FlowColors.SoapstoneGold
+                }
+                val modelLabel = when {
+                    !modelInstalled -> "Get Model"
+                    isModelWarm -> "${settings.selectedModel.family.paramCount} · Warm"
+                    else -> "${settings.selectedModel.family.paramCount} · Ready"
+                }
+                Row(
                     modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(statusDotColor)
-                )
-                Spacer(Modifier.width(GoldenSpace.sm))
-                Text(
-                    text = pillLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = FlowColors.TextPrimary
-                )
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(FlowColors.SurfaceElevated)
+                        .border(1.dp, FlowColors.BorderSubtle, RoundedCornerShape(20.dp))
+                        .clickable { onNavigateToModels() }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                    )
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        text = modelLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = FlowColors.TextPrimary
+                    )
+                }
+
+                IconButton(
+                    onClick = onNavigateToIntegrations,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreHoriz,
+                        contentDescription = "Settings",
+                        tint = FlowColors.TextSecondary
+                    )
+                }
             }
         }
 
-        // Golden Focal Sanctuary — Calm Breathing Space + Conical Rings + 89dp/55dp Golden Orbs + Mbira Wave
-        StoneCard(
-            modifier = Modifier.fillMaxWidth(),
-            highlighted = isRecording || isTranscribing,
-            accentBorder = if (isCommand) FlowColors.MbiraViolet else FlowColors.SoapstoneGold
+        // Concept A Hero — Dry-Stone Granite Masonry Sanctuary Card crowned by Double-Chevron Frieze
+        val cardShape = RoundedCornerShape(22.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(cardShape)
+                .graniteMasonryBackground()
+                .border(
+                    width = 1.dp,
+                    color = if (isRecording) FlowColors.SoapstoneGold.copy(alpha = 0.72f) else FlowColors.BorderSubtle,
+                    shape = cardShape
+                )
+                .padding(top = 12.dp, bottom = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             ChevronFriezeDivider(
-                color = if (isRecording) {
-                    FlowColors.SoapstoneGold.copy(alpha = 0.75f)
-                } else {
-                    FlowColors.BorderGold.copy(alpha = 0.55f)
-                }
+                color = if (isRecording) FlowColors.SoapstoneGold else FlowColors.SoapstoneGold.copy(alpha = 0.65f),
+                height = 18.dp
             )
 
-            Spacer(Modifier.height(GoldenSpace.lg))
+            Spacer(Modifier.height(14.dp))
 
-            // Conical Tower Concentric Rings + Golden-Proportioned Controls (55dp — 89dp — 55dp)
+            // 4 Concentric Conical Tower Rings + Glowing Terracotta Halo + Sculpted 3D Soapstone-Gold Medallion
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(144.dp),
+                    .height(198.dp),
                 contentAlignment = Alignment.Center
             ) {
-                val ringAccent = when {
-                    isCommand -> FlowColors.MbiraViolet
-                    isRecording -> FlowColors.TerracottaPulse
-                    isTranscribing -> FlowColors.ZambeziMist
-                    else -> FlowColors.SoapstoneGold
-                }
-                val livePulse = if (isRecording) (telemetry.rms * 24f).coerceIn(0f, 18f) else 0f
+                val pulseBoost = if (isRecording) (telemetry.rms * 20f).coerceIn(0f, 16f) else 0f
+                val haloColor = if (isCommand) FlowColors.MbiraViolet else FlowColors.TerracottaPulse
 
-                // Concentric Great Enclosure rings spaced by phi
-                Canvas(modifier = Modifier.size(144.dp)) {
-                    val r1 = (size.minDimension * 0.34f) + livePulse * 0.6f
-                    val r2 = (r1 * 1.32f) + livePulse
+                Canvas(modifier = Modifier.size(198.dp)) {
+                    val c = center
+                    val baseR = 52.dp.toPx()
+
+                    // 4 Concentric fading golden Conical Tower rings
+                    val ringRadii = listOf(baseR + 14f, baseR + 28f, baseR + 42f, baseR + 56f)
+                    val ringAlphas = listOf(0.55f, 0.34f, 0.20f, 0.10f)
+                    ringRadii.forEachIndexed { idx, r ->
+                        drawCircle(
+                            color = FlowColors.SoapstoneGold.copy(alpha = ringAlphas[idx]),
+                            radius = r + pulseBoost * (0.4f + idx * 0.25f),
+                            center = c,
+                            style = Stroke(width = if (idx == 0) 2.2f else 1.4f)
+                        )
+                    }
+
+                    // Terracotta / Violet glowing inner pulse ring around gold orb
                     drawCircle(
-                        color = ringAccent.copy(alpha = if (isRecording) 0.30f else 0.14f),
-                        radius = r2,
-                        style = Stroke(width = 1.6f)
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                haloColor.copy(alpha = if (isRecording) 0.62f else 0.30f),
+                                haloColor.copy(alpha = 0f)
+                            ),
+                            center = c,
+                            radius = baseR + 18.dp.toPx() + pulseBoost
+                        ),
+                        radius = baseR + 18.dp.toPx() + pulseBoost,
+                        center = c
                     )
                     drawCircle(
-                        color = ringAccent.copy(alpha = if (isRecording) 0.55f else 0.24f),
-                        radius = r1,
-                        style = Stroke(width = 2.2f)
+                        color = haloColor.copy(alpha = if (isRecording) 0.92f else 0.45f),
+                        radius = baseR + 6.dp.toPx(),
+                        center = c,
+                        style = Stroke(width = 2.6f)
                     )
                 }
 
+                // Flanking 52dp Stone Orbs + Center 94dp Burnished 3D Soapstone-Gold Medallion
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(GoldenSpace.lg)
+                    horizontalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
-                    // Left 55dp Orb: Voice Command Mode
-                    OrbControl(
-                        size = GoldenSpace.orbSecondary,
+                    StoneOrbButton(
                         icon = Icons.Rounded.AutoAwesome,
-                        tint = FlowColors.MbiraViolet,
                         active = isCommand,
+                        tint = if (isCommand) FlowColors.MbiraViolet else FlowColors.SoapstoneGold,
                         contentDescription = "Command Mode",
                         onClick = { viewModel.toggleDictation(commandMode = true) }
                     )
 
-                    // Center 89dp Primary Dictation Orb (89 / 55 = 1.618 Golden Ratio!)
+                    // Sculpted 3D Burnished Soapstone-Gold Dictation Medallion
                     Box(
                         modifier = Modifier
                             .size(GoldenSpace.orbPrimary)
                             .clip(CircleShape)
                             .background(
                                 Brush.radialGradient(
-                                    colors = when {
-                                        isCommand -> listOf(FlowColors.MbiraViolet, Color(0xFF4F316E))
-                                        isRecording -> listOf(FlowColors.TerracottaPulse, FlowColors.TerracottaDeep)
-                                        else -> listOf(FlowColors.SunlitOchre, FlowColors.AgedBronze)
-                                    }
+                                    colors = listOf(
+                                        FlowColors.SunlitOchre,
+                                        FlowColors.SoapstoneGold,
+                                        Color(0xFF9F712A)
+                                    )
                                 )
                             )
-                            .border(2.dp, FlowColors.SunlitOchre.copy(alpha = 0.55f), CircleShape)
+                            .border(2.dp, FlowColors.SunlitOchre.copy(alpha = 0.85f), CircleShape)
                             .clickable { viewModel.toggleDictation(commandMode = false) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = if (isRecording) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                            contentDescription = "Dictate",
-                            tint = if (isRecording || isCommand) FlowColors.TextPrimary else Color(0xFF1F1606),
-                            modifier = Modifier.size(34.dp)
-                        )
+                        // Subtle inner carved medallion bevel
+                        Box(
+                            modifier = Modifier
+                                .size(GoldenSpace.orbPrimary - 12.dp)
+                                .clip(CircleShape)
+                                .border(1.dp, Color(0x443B2507), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isRecording) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                                contentDescription = "Dictate",
+                                tint = Color(0xFF3A2508),
+                                modifier = Modifier.size(38.dp)
+                            )
+                        }
                     }
 
-                    // Right 55dp Orb: Floating Over-the-Top Pill Toggle
-                    OrbControl(
-                        size = GoldenSpace.orbSecondary,
+                    StoneOrbButton(
                         icon = Icons.Rounded.GraphicEq,
-                        tint = FlowColors.SoapstoneGold,
                         active = FlowEngineService.isOverlayVisible,
+                        tint = FlowColors.SoapstoneGold,
                         contentDescription = "Floating Pill",
                         onClick = {
                             if (!FlowEngineService.isRunning) {
@@ -286,83 +325,80 @@ fun StudioScreen(
                 }
             }
 
-            Spacer(Modifier.height(GoldenSpace.md))
+            Spacer(Modifier.height(10.dp))
 
-            // Mbira Acoustic Resonance Bars
+            // Multi-Cluster Symmetrical Golden Mbira Waveform
             MbiraWaveform(
                 bars = telemetry.bars,
-                accentColor = when {
-                    isCommand -> FlowColors.MbiraViolet
-                    isRecording -> FlowColors.SoapstoneGold
-                    isTranscribing -> FlowColors.ZambeziMist
-                    else -> FlowColors.BorderGold
-                },
+                accentColor = if (isCommand) FlowColors.MbiraViolet else FlowColors.SoapstoneGold,
                 isActive = isRecording || isTranscribing,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(42.dp)
+                    .padding(horizontal = 24.dp)
+                    .height(44.dp)
             )
 
-            Spacer(Modifier.height(GoldenSpace.sm))
+            Spacer(Modifier.height(14.dp))
 
-            // Concise single-line state indicator (never a paragraph!)
-            val microStatus = when (val s = session) {
+            // Minimal Status Captions (matching Concept A's "TAP TO DICTATE / Listening... 00:14")
+            val primaryCaption = when (session) {
+                is FlowSessionState.Recording -> if (isCommand) "COMMAND MODE" else "LISTENING"
+                is FlowSessionState.Transcribing -> "TRANSCRIBING"
+                else -> "TAP TO DICTATE"
+            }
+            val secondaryCaption = when (val s = session) {
                 is FlowSessionState.Recording -> {
                     val sec = telemetry.elapsedMs / 1000
-                    "${sec / 60}:${"%02d".format(sec % 60)}"
+                    "${"%02d".format(sec / 60)}:${"%02d".format(sec % 60)}"
                 }
-                is FlowSessionState.Transcribing -> "Transcribing..."
+                is FlowSessionState.Transcribing -> "Cohere ${settings.selectedModel.family.paramCount}..."
                 is FlowSessionState.Completed -> "${s.deliveredToApp} · ${s.latencyMs}ms · ${"%.1f".format(s.rtfx)}×"
                 is FlowSessionState.Error -> s.message
-                FlowSessionState.Idle -> if (isModelWarm) "Ready · Warm" else "Tap to speak"
+                FlowSessionState.Idle -> if (isModelWarm) "Ready · 16GB Warm" else "On-device ready"
             }
             Text(
-                text = microStatus,
-                style = MaterialTheme.typography.labelMedium,
-                color = when (session) {
-                    is FlowSessionState.Error -> FlowColors.TerracottaPulse
-                    is FlowSessionState.Recording -> FlowColors.SunlitOchre
-                    else -> FlowColors.TextSecondary
-                },
-                modifier = Modifier.align(Alignment.CenterHorizontally)
+                text = primaryCaption,
+                style = MaterialTheme.typography.labelSmall,
+                color = FlowColors.TextSecondary
             )
-
-            Spacer(Modifier.height(GoldenSpace.xs))
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = secondaryCaption,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (session is FlowSessionState.Error) FlowColors.TerracottaPulse else FlowColors.TextMuted
+            )
         }
 
-        // Tactile Icon-First Quick Mode Dock (4 equal visual pills — zero clutter)
+        // Concept A — 4 Sleek Minimal Pill Controls (Clean | Whisper | Auto | S26)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
         ) {
-            QuickModePill(
+            MonolithMiniPill(
                 modifier = Modifier.weight(1f),
-                icon = Icons.Rounded.Bolt,
+                icon = Icons.Rounded.CleaningServices,
                 label = if (settings.transcriptMode == TranscriptMode.CLEAN) "Clean" else "Raw",
-                active = settings.transcriptMode == TranscriptMode.CLEAN,
-                accent = FlowColors.SoapstoneGold
+                active = settings.transcriptMode == TranscriptMode.CLEAN
             ) {
                 val next = if (settings.transcriptMode == TranscriptMode.CLEAN) TranscriptMode.VERBATIM else TranscriptMode.CLEAN
                 viewModel.updateSettings { it.copy(transcriptMode = next) }
             }
 
-            QuickModePill(
+            MonolithMiniPill(
                 modifier = Modifier.weight(1f),
                 icon = Icons.Rounded.Hearing,
                 label = "Whisper",
-                active = settings.whisperMode,
-                accent = FlowColors.ZambeziMist
+                active = settings.whisperMode
             ) {
                 viewModel.updateSettings { it.copy(whisperMode = !it.whisperMode) }
             }
 
             Box(modifier = Modifier.weight(1f)) {
-                QuickModePill(
+                MonolithMiniPill(
                     modifier = Modifier.fillMaxWidth(),
                     icon = Icons.Rounded.Language,
                     label = settings.language.code?.uppercase() ?: "Auto",
-                    active = settings.language != CohereLanguage.AUTO,
-                    accent = FlowColors.MalachiteReady
+                    active = settings.language != CohereLanguage.AUTO
                 ) { showLangMenu = true }
 
                 DropdownMenu(expanded = showLangMenu, onDismissRequest = { showLangMenu = false }) {
@@ -378,47 +414,79 @@ fun StudioScreen(
                 }
             }
 
-            QuickModePill(
+            MonolithMiniPill(
                 modifier = Modifier.weight(1f),
-                icon = Icons.Rounded.GraphicEq,
+                icon = Icons.Rounded.Smartphone,
                 label = "S26",
-                active = FlowEngineService.isOverlayVisible,
-                accent = FlowColors.SoapstoneGold
+                active = FlowEngineService.isOverlayVisible
             ) { onNavigateToIntegrations() }
         }
 
-        // Golden Ratio Split Stat Ribbon (1.618f primary count : 1f speed/saved stack)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(GoldenSpace.md)
-        ) {
-            StoneCard(modifier = Modifier.weight(GoldenSpace.PHI)) {
-                Text(
-                    text = "$wordsToday",
-                    style = MaterialTheme.typography.displaySmall,
-                    color = FlowColors.SunlitOchre
+        // Concept A — Unified Golden Ratio Stat Bar (1,420 WORDS | 168 WPM + Sage Pill)
+        StoneCard(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = formattedWords,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = FlowColors.SoapstoneGold
+                    )
+                    Text(
+                        text = "WORDS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FlowColors.TextMuted
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(38.dp)
+                        .background(FlowColors.BorderSubtle)
                 )
+
+                Spacer(Modifier.width(GoldenSpace.md))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = "$avgWpm",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = FlowColors.SoapstoneGold
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "WPM",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FlowColors.TextSecondary,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                    }
+                    Text(
+                        text = "SPEED",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FlowColors.TextMuted
+                    )
+                }
+
                 Text(
-                    text = "WORDS TODAY",
+                    text = if (isModelWarm) "16GB Warm" else "Local",
                     style = MaterialTheme.typography.labelSmall,
-                    color = FlowColors.TextSecondary
-                )
-            }
-            StoneCard(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "$avgWpm",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = FlowColors.MalachiteReady
-                )
-                Text(
-                    text = "WPM · ${minutesSaved}m",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = FlowColors.TextSecondary
+                    color = FlowColors.TextPrimary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(FlowColors.MalachiteReady.copy(alpha = 0.72f))
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
                 )
             }
         }
 
-        // Progressive Disclosure Scratchpad (1-line calm bar until tapped or dictated into)
+        // Progressive Disclosure Scratchpad (hidden until tapped or dictated into)
         DisclosureSection(
             title = "Scratchpad",
             badge = if (sandboxText.isNotBlank()) "${sandboxText.split(Regex("\\s+")).count { it.isNotEmpty() }}w" else null,
@@ -436,14 +504,13 @@ fun StudioScreen(
                 placeholder = { Text("Speak to test live dictation...", color = FlowColors.TextMuted) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(108.dp),
+                    .height(104.dp),
                 shape = RoundedCornerShape(GoldenSpace.md),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = FlowColors.SoapstoneGold,
                     unfocusedBorderColor = FlowColors.BorderSubtle
                 )
             )
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
@@ -451,9 +518,7 @@ fun StudioScreen(
                 IconButton(onClick = { if (sandboxText.isNotBlank()) viewModel.copyText(sandboxText) }) {
                     Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", tint = FlowColors.SoapstoneGold, modifier = Modifier.size(18.dp))
                 }
-                TextButton(onClick = { sandboxText = "" }) {
-                    Text("Clear", color = FlowColors.TextSecondary)
-                }
+                TextButton(onClick = { sandboxText = "" }) { Text("Clear", color = FlowColors.TextSecondary) }
             }
 
             AnimatedVisibility(visible = autoLearn != null) {
@@ -467,16 +532,12 @@ fun StudioScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = "$spoken → $corrected",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = FlowColors.TextPrimary
-                        )
+                        Text("$spoken → $corrected", style = MaterialTheme.typography.bodySmall, color = FlowColors.TextPrimary)
                         Row {
                             TextButton(onClick = { viewModel.dismissAutoLearn() }) { Text("No") }
                             Button(
                                 onClick = { viewModel.addDictionaryRule(spoken, corrected, autoLearned = true) },
-                                colors = ButtonDefaults.buttonColors(containerColor = FlowColors.SoapstoneGold)
+                                colors = ButtonDefaults.buttonColors(containerColor = FlowColors.SoapstoneGold, contentColor = FlowColors.BgObsidian)
                             ) { Text("Learn") }
                         }
                     }
@@ -489,63 +550,75 @@ fun StudioScreen(
 }
 
 @Composable
-private fun OrbControl(
-    size: androidx.compose.ui.unit.Dp,
+private fun StoneOrbButton(
     icon: ImageVector,
-    tint: Color,
     active: Boolean,
+    tint: Color,
     contentDescription: String,
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
-            .size(size)
+            .size(GoldenSpace.orbSecondary)
             .clip(CircleShape)
-            .background(if (active) tint.copy(alpha = 0.22f) else FlowColors.SurfaceElevated)
-            .border(1.dp, if (active) tint else FlowColors.BorderSubtle, CircleShape)
+            .background(
+                Brush.radialGradient(
+                    listOf(FlowColors.SurfacePlinth, FlowColors.SurfaceCard)
+                )
+            )
+            .border(
+                width = 1.2.dp,
+                color = if (active) tint.copy(alpha = 0.85f) else FlowColors.BorderSubtle,
+                shape = CircleShape
+            )
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (active) tint else FlowColors.TextSecondary,
-            modifier = Modifier.size(22.dp)
+            tint = tint,
+            modifier = Modifier.size(21.dp)
         )
     }
 }
 
 @Composable
-private fun QuickModePill(
+private fun MonolithMiniPill(
     modifier: Modifier,
     icon: ImageVector,
     label: String,
     active: Boolean,
-    accent: Color,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(GoldenSpace.md)
-    Column(
+    val shape = RoundedCornerShape(18.dp)
+    Row(
         modifier = modifier
             .clip(shape)
-            .background(if (active) accent.copy(alpha = 0.16f) else FlowColors.SurfaceCard)
-            .border(1.dp, if (active) accent.copy(alpha = 0.65f) else FlowColors.BorderSubtle, shape)
+            .background(if (active) FlowColors.SurfaceElevated else FlowColors.SurfaceCard)
+            .border(
+                1.dp,
+                if (active) FlowColors.BorderGold.copy(alpha = 0.8f) else FlowColors.BorderSubtle,
+                shape
+            )
             .clickable { onClick() }
-            .padding(vertical = GoldenSpace.sm),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+            .padding(horizontal = 6.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (active) accent else FlowColors.TextSecondary,
-            modifier = Modifier.size(18.dp)
+            tint = if (active) FlowColors.SoapstoneGold else FlowColors.TextMuted,
+            modifier = Modifier.size(14.dp)
         )
+        Spacer(Modifier.width(4.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (active) FlowColors.TextPrimary else FlowColors.TextSecondary
+            color = if (active) FlowColors.TextPrimary else FlowColors.TextSecondary,
+            maxLines = 1
         )
     }
 }

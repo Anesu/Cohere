@@ -129,7 +129,7 @@ class FlowInputMethodService : InputMethodService() {
 
         // Status subtitle
         val status = TextView(this).apply {
-            text = "Cohere Flow"
+            text = "Cohere"
             setTextColor(Color.parseColor("#A89F8F"))
             textSize = 12f
             gravity = Gravity.CENTER
@@ -219,7 +219,7 @@ class FlowInputMethodService : InputMethodService() {
                         bg?.setColor(Color.parseColor("#D9A756"))
                     }
                     FlowSessionState.Idle -> {
-                        statusTextView?.text = "Cohere Flow"
+                        statusTextView?.text = "Cohere"
                         micButtonView?.text = "●  SPEAK"
                         micButtonView?.setTextColor(Color.parseColor("#1F1606"))
                         bg?.setColor(Color.parseColor("#D9A756"))

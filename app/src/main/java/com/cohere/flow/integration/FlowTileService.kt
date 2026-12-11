@@ -51,13 +51,13 @@ class FlowTileService : TileService() {
             }
             is FlowSessionState.Transcribing -> {
                 tile.state = Tile.STATE_ACTIVE
-                tile.label = "Cohere Flow"
+                tile.label = "Cohere"
                 tile.subtitle = "Transcribing..."
             }
             else -> {
                 tile.state = if (FlowEngineService.isOverlayVisible) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-                tile.label = "Cohere Flow"
-                tile.subtitle = if (FlowEngineService.isOverlayVisible) "Bubble active" else "Tap to dictate"
+                tile.label = "Cohere"
+                tile.subtitle = if (FlowEngineService.isOverlayVisible) "Pill active" else "Tap to dictate"
             }
         }
         tile.updateTile()

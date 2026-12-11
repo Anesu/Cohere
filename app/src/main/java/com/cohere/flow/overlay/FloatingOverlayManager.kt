@@ -25,15 +25,17 @@ import com.cohere.flow.service.FlowCoordinator
 import com.cohere.flow.service.FlowSessionState
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
- * Over-the-Top Floating Dictation Pill (`TYPE_APPLICATION_OVERLAY`).
+ * Over-the-Top Floating Dictation Pill (`TYPE_APPLICATION_OVERLAY`) styled in the
+ * **Dzimba Monolith** aesthetic (basalt stone capsule, double burnished soapstone-gold rim,
+ * terracotta pulse dot, multi-cluster golden Mbira waveform, and floating Undo / Copy micro-pills).
  *
- * Designed for seamless Wispr Flow-style dictation over ANY Android app without stealing keyboard focus:
- * - Idle: sleek translucent magnetic pill docked to screen edge (tap to dictate, long-press for Command Mode, drag anywhere)
- * - Recording: expands into a live 16-bar animated waveform capsule with timer, mode badge, Cancel (X), and Stop/Insert button
- * - Transcribing: glowing emerald processing pulse
- * - Completed: mini floating action strip showing inserted snippet + Undo / Copy / Dismiss (auto-hides after 5.5s)
+ * Supports live user-configurable:
+ * - Resize scale (`overlayScale`: 0.65x – 1.50x)
+ * - Active transparency (`overlayOpacity`: 25% – 100%)
+ * - Idle ghost transparency (`overlayIdleOpacity`: 15% – 100%)
  */
 class FloatingOverlayManager(
     private val context: Context,
@@ -43,12 +45,13 @@ class FloatingOverlayManager(
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var rootContainer: LinearLayout? = null
-    private var pillCanvas: FlowPillView? = null
+    private var pillCanvas: MonolithPillView? = null
     private var actionBar: LinearLayout? = null
-    private var previewLabel: TextView? = null
     private var undoBtn: TextView? = null
     private var copyBtn: TextView? = null
     private var commandBtn: TextView? = null
+    private var closeBtn: TextView? = null
+    private var errorLabel: TextView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
 
     private var autoDismissRunnable: Runnable? = null
@@ -59,12 +62,13 @@ class FloatingOverlayManager(
         private set
 
     private fun dp(value: Float): Int =
-        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, context.resources.displayMetrics).toInt()
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, context.resources.displayMetrics).roundToInt()
 
     @SuppressLint("ClickableViewAccessibility")
     fun show() {
         if (isShowing) return
         val dm = context.resources.displayMetrics
+        val scale = latestSettings.overlayScale.coerceIn(0.65f, 1.50f)
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -76,71 +80,73 @@ class FloatingOverlayManager(
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dm.widthPixels - dp(80f)
-            y = (dm.heightPixels * 0.58f).toInt()
+            x = dm.widthPixels - dp(76f * scale)
+            y = (dm.heightPixels * 0.56f).toInt()
         }
         layoutParams = params
 
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.END
+            gravity = Gravity.CENTER_HORIZONTAL
+            alpha = latestSettings.overlayIdleOpacity.coerceIn(0.15f, 1.0f)
         }
 
-        // 1. Floating Pill Canvas (Idle orb -> Live Waveform Capsule)
-        val pill = FlowPillView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(60f), dp(60f))
+        // 1. Dzimba Monolith Floating Pill Canvas
+        val pill = MonolithPillView(context).apply {
+            val s = dp(58f * scale)
+            layoutParams = LinearLayout.LayoutParams(s, s)
         }
         setupTouchGestures(pill, params)
         pillCanvas = pill
 
-        // 2. Mini Post-Dictation / Command Action Bar (hidden when idle)
+        // 2. Floating Carved-Stone Micro-Pills Bar (Undo | Copy | ✦ | ✕) matching the mockup
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(13f), dp(6f), dp(13f), dp(6f))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F2191713"))
-                cornerRadius = dp(21f).toFloat()
-                setStroke(dp(1f), Color.parseColor("#88D9A756"))
-            }
+            gravity = Gravity.CENTER
             visibility = View.GONE
         }
 
-        val preview = TextView(context).apply {
-            setTextColor(Color.parseColor("#F3EDE2"))
-            textSize = 12f
-            maxLines = 1
-            maxWidth = dp(165f)
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }
-        previewLabel = preview
-
-        val undo = makeChipButton("Undo", "#D15B38") {
+        val undo = makeStonePill("↶ Undo", "#F3EDE2") {
             coordinator.undoLastInsertion()
             hideActionBar()
         }
-        val copy = makeChipButton("Copy", "#D9A756") {
+        val copy = makeStonePill("⧉ Copy", "#DDA853") {
             if (lastCompletedText.isNotBlank()) coordinator.copyToClipboard(lastCompletedText)
             hideActionBar()
         }
-        val cmd = makeChipButton("✦", "#B38CD9") {
+        val cmd = makeStonePill("✦", "#B38CD9") {
             hideActionBar()
             coordinator.startDictation(commandMode = true)
         }
-        val close = makeChipButton("✕", "#A89F8F") {
+        val close = makeStonePill("✕", "#A69B8A") {
             coordinator.dismissCompleted()
             hideActionBar()
+        }
+        val err = TextView(context).apply {
+            setTextColor(Color.parseColor("#F3EDE2"))
+            textSize = 11.5f
+            maxLines = 2
+            maxWidth = dp(200f)
+            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#EE2B1611"))
+                cornerRadius = dp(16f).toFloat()
+                setStroke(dp(1f), Color.parseColor("#D45B38"))
+            }
+            visibility = View.GONE
         }
 
         undoBtn = undo
         copyBtn = copy
         commandBtn = cmd
+        closeBtn = close
+        errorLabel = err
 
-        bar.addView(preview)
-        bar.addView(undo)
-        bar.addView(copy)
-        bar.addView(cmd)
-        bar.addView(close)
+        bar.addView(undo, chipMarginParams(0, 5))
+        bar.addView(copy, chipMarginParams(0, 5))
+        bar.addView(cmd, chipMarginParams(0, 5))
+        bar.addView(close, chipMarginParams(0, 0))
+        bar.addView(err)
         actionBar = bar
 
         val barLp = LinearLayout.LayoutParams(
@@ -158,12 +164,27 @@ class FloatingOverlayManager(
         }
     }
 
-    private fun makeChipButton(label: String, hexColor: String, onClick: () -> Unit): TextView {
+    private fun chipMarginParams(leftDp: Int, rightDp: Int): LinearLayout.LayoutParams {
+        return LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            leftMargin = dp(leftDp.toFloat())
+            rightMargin = dp(rightDp.toFloat())
+        }
+    }
+
+    private fun makeStonePill(label: String, textHex: String, onClick: () -> Unit): TextView {
         return TextView(context).apply {
             text = label
-            setTextColor(Color.parseColor(hexColor))
-            textSize = 12f
-            setPadding(dp(8f), dp(4f), dp(8f), dp(4f))
+            setTextColor(Color.parseColor(textHex))
+            textSize = 11.5f
+            setPadding(dp(11f), dp(5f), dp(11f), dp(5f))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#EE1B1915"))
+                cornerRadius = dp(16f).toFloat()
+                setStroke(dp(1f), Color.parseColor("#88DDA853"))
+            }
             setOnClickListener { onClick() }
         }
     }
@@ -189,7 +210,9 @@ class FloatingOverlayManager(
                     dragging = false
                     longPressTriggered = false
 
-                    // Long-press on idle pill starts Voice Command Mode (or cancels if already recording)
+                    // Brighten immediately on touch
+                    rootContainer?.alpha = latestSettings.overlayOpacity.coerceIn(0.25f, 1.0f)
+
                     val lpRun = Runnable {
                         if (!dragging) {
                             longPressTriggered = true
@@ -224,7 +247,6 @@ class FloatingOverlayManager(
                     if (!dragging && !longPressTriggered) {
                         coordinator.toggleDictation(commandMode = false)
                     } else if (dragging) {
-                        // Swipe left > 90dp while recording cancels cleanly
                         val totalDx = event.rawX - touchX
                         if (coordinator.sessionState.value is FlowSessionState.Recording && totalDx < -dp(90f)) {
                             coordinator.cancelDictation()
@@ -252,19 +274,33 @@ class FloatingOverlayManager(
         val params = layoutParams ?: return
         val container = rootContainer ?: return
 
-        val desiredWidthDp = when (session) {
-            is FlowSessionState.Recording -> 196f
-            is FlowSessionState.Transcribing -> 156f
+        val scale = settings.overlayScale.coerceIn(0.65f, 1.50f)
+
+        // Apply live dual transparency: idle ghost opacity vs active opacity
+        val isActiveVisual = session !is FlowSessionState.Idle || actionBar?.visibility == View.VISIBLE
+        val targetAlpha = if (isActiveVisual) {
+            settings.overlayOpacity.coerceIn(0.25f, 1.0f)
+        } else {
+            settings.overlayIdleOpacity.coerceIn(0.15f, 1.0f)
+        }
+        if (abs(container.alpha - targetAlpha) > 0.01f) {
+            container.alpha = targetAlpha
+        }
+
+        // Dynamic live resizing based on `overlayScale`
+        val baseWidthDp = when (session) {
+            is FlowSessionState.Recording -> 220f
+            is FlowSessionState.Transcribing -> 162f
             else -> 58f
         }
-        val desiredHeightDp = when (session) {
-            is FlowSessionState.Recording -> 52f
+        val baseHeightDp = when (session) {
+            is FlowSessionState.Recording -> 54f
             is FlowSessionState.Transcribing -> 48f
             else -> 58f
         }
 
-        val targetW = dp(desiredWidthDp)
-        val targetH = dp(desiredHeightDp)
+        val targetW = dp(baseWidthDp * scale)
+        val targetH = dp(baseHeightDp * scale)
         if (pill.layoutParams.width != targetW || pill.layoutParams.height != targetH) {
             pill.layoutParams.width = targetW
             pill.layoutParams.height = targetH
@@ -282,18 +318,21 @@ class FloatingOverlayManager(
         when (session) {
             is FlowSessionState.Completed -> {
                 lastCompletedText = session.text
-                previewLabel?.text = session.text
+                errorLabel?.visibility = View.GONE
                 undoBtn?.visibility = if (session.canUndo) View.VISIBLE else View.GONE
                 copyBtn?.visibility = View.VISIBLE
                 commandBtn?.visibility = View.VISIBLE
+                closeBtn?.visibility = View.VISIBLE
                 actionBar?.visibility = View.VISIBLE
                 scheduleActionBarAutoDismiss()
             }
             is FlowSessionState.Error -> {
-                previewLabel?.text = session.message
+                errorLabel?.text = session.message
+                errorLabel?.visibility = View.VISIBLE
                 undoBtn?.visibility = View.GONE
                 copyBtn?.visibility = View.GONE
                 commandBtn?.visibility = View.GONE
+                closeBtn?.visibility = View.VISIBLE
                 actionBar?.visibility = View.VISIBLE
                 scheduleActionBarAutoDismiss()
             }
@@ -321,9 +360,7 @@ class FloatingOverlayManager(
     fun hide() {
         if (!isShowing) return
         autoDismissRunnable?.let { mainHandler.removeCallbacks(it) }
-        runCatching {
-            rootContainer?.let { windowManager.removeView(it) }
-        }
+        runCatching { rootContainer?.let { windowManager.removeView(it) } }
         rootContainer = null
         pillCanvas = null
         actionBar = null
@@ -331,34 +368,31 @@ class FloatingOverlayManager(
     }
 
     /**
-     * Custom GPU-accelerated Canvas view rendering the Cohere Flow floating bubble & live waveform.
+     * Dzimba Monolith carved basalt-and-gold capsule canvas.
      */
-    private class FlowPillView(context: Context) : View(context) {
+    private class MonolithPillView(context: Context) : View(context) {
         private var session: FlowSessionState = FlowSessionState.Idle
         private var bars: List<Float> = List(16) { 0.1f }
         private var elapsedMs: Long = 0L
         private var isWhisper: Boolean = false
-        private var modelShortTag: String = "2.0"
-        private var pulsePhase: Float = 0f
+        private var modelShortTag: String = "2B"
 
         private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val outerGoldRim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 3f
+        }
+        private val innerRim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
         }
         private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             strokeCap = Paint.Cap.ROUND
         }
         private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 30f
-            isFakeBoldText = true
+            color = Color.parseColor("#F3EDE2")
         }
-        private val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = 22f
-            isFakeBoldText = true
-        }
+        private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val rect = RectF()
+        private val innerRect = RectF()
 
         fun updateState(
             s: FlowSessionState,
@@ -369,8 +403,7 @@ class FloatingOverlayManager(
             bars = telemetry.bars
             elapsedMs = telemetry.elapsedMs
             isWhisper = settings.whisperMode
-            modelShortTag = if (settings.selectedModel.family.paramCount == "2B") "2B" else "Nano"
-            pulsePhase = (pulsePhase + 0.18f) % 6.283f
+            modelShortTag = settings.selectedModel.family.paramCount
             invalidate()
         }
 
@@ -378,80 +411,124 @@ class FloatingOverlayManager(
             super.onDraw(canvas)
             val w = width.toFloat()
             val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
             val radius = h / 2f
-            rect.set(3f, 3f, w - 3f, h - 3f)
 
             val isCommand = (session as? FlowSessionState.Recording)?.isCommandMode == true ||
                 (session as? FlowSessionState.Transcribing)?.isCommandMode == true
 
+            val goldPrimary = Color.parseColor("#DDA853")
+            val goldBright = Color.parseColor("#EDC984")
             val accent = when {
-                isCommand -> Color.parseColor("#B38CD9") // Sacred Mbira violet
-                session is FlowSessionState.Recording -> Color.parseColor("#D9A756") // Soapstone Gold
-                session is FlowSessionState.Transcribing -> Color.parseColor("#7CA7B8") // Zambezi mist
-                else -> Color.parseColor("#D9A756")
+                isCommand -> Color.parseColor("#B38CD9")
+                isWhisper -> Color.parseColor("#7CA7B8")
+                else -> goldPrimary
             }
 
+            // Basalt stone body
+            val rimStroke = (h * 0.048f).coerceIn(2.2f, 5f)
+            rect.set(rimStroke, rimStroke, w - rimStroke, h - rimStroke)
             bgPaint.shader = LinearGradient(
-                0f, 0f, w, h,
-                Color.parseColor("#F51B1814"),
+                0f, 0f, 0f, h,
+                Color.parseColor("#F5211E19"),
                 Color.parseColor("#F50E0D0B"),
                 Shader.TileMode.CLAMP
             )
             canvas.drawRoundRect(rect, radius, radius, bgPaint)
 
-            borderPaint.color = if (session is FlowSessionState.Idle) Color.parseColor("#88D9A756") else accent
-            canvas.drawRoundRect(rect, radius, radius, borderPaint)
+            // Double burnished gold bezel rim (Concept A / Companion Mockup signature!)
+            outerGoldRim.strokeWidth = rimStroke
+            outerGoldRim.shader = LinearGradient(
+                0f, 0f, w, h,
+                goldBright,
+                Color.parseColor("#8C6226"),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRoundRect(rect, radius, radius, outerGoldRim)
+
+            innerRect.set(rimStroke * 2.1f, rimStroke * 2.1f, w - rimStroke * 2.1f, h - rimStroke * 2.1f)
+            innerRim.strokeWidth = (rimStroke * 0.45f).coerceAtLeast(1f)
+            innerRim.color = Color.parseColor("#44EDC984")
+            canvas.drawRoundRect(innerRect, radius - rimStroke, radius - rimStroke, innerRim)
 
             when (session) {
                 is FlowSessionState.Recording -> {
-                    // Terracotta / Violet recording pulse dot
-                    val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = if (isCommand) Color.parseColor("#B38CD9") else Color.parseColor("#D15B38")
-                    }
-                    canvas.drawCircle(h * 0.44f, h / 2f, h * 0.14f, dotPaint)
+                    // Left Terracotta recording pulse dot
+                    dotPaint.color = if (isCommand) Color.parseColor("#B38CD9") else Color.parseColor("#D45B38")
+                    canvas.drawCircle(h * 0.48f, h / 2f, h * 0.14f, dotPaint)
 
-                    // Live 16-bar golden Mbira waveform
-                    val waveStartX = h * 0.78f
-                    val waveEndX = w - h * 1.15f
-                    val barCount = bars.size
-                    val step = max(6f, (waveEndX - waveStartX) / barCount)
-                    barPaint.color = accent
-                    barPaint.strokeWidth = max(4f, step * 0.52f)
-                    for (i in 0 until barCount) {
-                        val amp = bars[i].coerceIn(0.12f, 1.0f)
-                        val barHalfH = (h * 0.34f) * amp
-                        val x = waveStartX + i * step + step * 0.3f
-                        canvas.drawLine(x, h / 2f - barHalfH, x, h / 2f + barHalfH, barPaint)
-                    }
-
-                    // Elapsed timer on right
+                    // Timer next to dot ("0:12")
                     val secs = elapsedMs / 1000
                     val timerText = String.format("%d:%02d", secs / 60, secs % 60)
-                    badgePaint.color = Color.parseColor("#F3EDE2")
-                    canvas.drawText(timerText, w - h * 1.02f, h * 0.58f, badgePaint)
+                    textPaint.textSize = h * 0.30f
+                    textPaint.color = Color.parseColor("#F3EDE2")
+                    val timerX = h * 0.76f
+                    canvas.drawText(timerText, timerX, h * 0.60f, textPaint)
+
+                    // Multi-cluster golden Mbira waveform in center
+                    val waveStartX = timerX + textPaint.measureText(timerText) + h * 0.22f
+                    val waveEndX = w - h * 0.72f
+                    val barCount = bars.size
+                    if (waveEndX > waveStartX + 20f) {
+                        val step = max(4f, (waveEndX - waveStartX) / barCount)
+                        barPaint.strokeWidth = max(2.8f, step * 0.50f)
+                        barPaint.shader = LinearGradient(
+                            0f, h * 0.18f, 0f, h * 0.82f,
+                            goldBright,
+                            Color.parseColor("#A67532"),
+                            Shader.TileMode.CLAMP
+                        )
+                        val mid = (barCount - 1) / 2f
+                        for (i in 0 until barCount) {
+                            val dist = abs(i - mid) / max(1f, mid)
+                            val env = 1f - dist * 0.35f
+                            val amp = bars[i].coerceIn(0.14f, 1.0f) * env
+                            val barHalfH = (h * 0.31f) * amp
+                            val x = waveStartX + i * step + step * 0.3f
+                            canvas.drawLine(x, h / 2f - barHalfH, x, h / 2f + barHalfH, barPaint)
+                        }
+                        barPaint.shader = null
+                    }
+
+                    // Minimal golden mic glyph on right
+                    drawMiniMicGlyph(canvas, w - h * 0.42f, h / 2f, h * 0.18f, accent)
                 }
                 is FlowSessionState.Transcribing -> {
-                    textPaint.textSize = h * 0.29f
-                    textPaint.color = Color.parseColor("#F3EDE2")
-                    val label = if (isCommand) "Editing..." else "Cohere $modelShortTag"
+                    textPaint.textSize = h * 0.30f
+                    textPaint.color = goldBright
+                    val label = if (isCommand) "✦ Editing" else "Cohere $modelShortTag"
                     val tw = textPaint.measureText(label)
                     canvas.drawText(label, (w - tw) / 2f, h * 0.60f, textPaint)
                 }
                 else -> {
-                    // Idle iconic Golden Ratio 5-tine Mbira wave emblem
-                    val barHeights = floatArrayOf(0.24f, 0.42f, 0.66f, 0.42f, 0.24f)
+                    // Idle carved-stone medallion with 5-tine Golden Ratio Mbira crest
+                    val barHeights = floatArrayOf(0.24f, 0.44f, 0.66f, 0.44f, 0.24f)
                     val cx = w / 2f
                     val cy = h / 2f
                     val spacing = w * 0.115f
-                    barPaint.strokeWidth = w * 0.064f
-                    barPaint.color = if (isWhisper) Color.parseColor("#7CA7B8") else accent
+                    barPaint.strokeWidth = max(2.5f, w * 0.064f)
+                    barPaint.color = accent
                     for (i in barHeights.indices) {
                         val x = cx + (i - 2) * spacing
-                        val half = h * barHeights[i] * 0.40f
+                        val half = h * barHeights[i] * 0.38f
                         canvas.drawLine(x, cy - half, x, cy + half, barPaint)
                     }
                 }
             }
+        }
+
+        private fun drawMiniMicGlyph(canvas: Canvas, cx: Float, cy: Float, r: Float, color: Int) {
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = color
+                style = Paint.Style.STROKE
+                strokeWidth = (r * 0.24f).coerceAtLeast(1.8f)
+                strokeCap = Paint.Cap.ROUND
+            }
+            val body = RectF(cx - r * 0.45f, cy - r * 0.85f, cx + r * 0.45f, cy + r * 0.25f)
+            canvas.drawRoundRect(body, r * 0.45f, r * 0.45f, p)
+            val arc = RectF(cx - r * 0.78f, cy - r * 0.45f, cx + r * 0.78f, cy + r * 0.58f)
+            canvas.drawArc(arc, 0f, 180f, false, p)
+            canvas.drawLine(cx, cy + r * 0.58f, cx, cy + r * 0.95f, p)
         }
     }
 }

@@ -252,6 +252,21 @@ class FlowViewModel : ViewModel() {
 
     fun totalModelStorageBytes(): Long = app.modelManager.getTotalStorageUsedBytes()
 
+    fun hasSharedStorageAccess(): Boolean = app.modelManager.hasSharedStorageAccess()
+
+    fun activeStoragePath(): String = app.modelManager.activeStorageDisplayPath()
+
+    fun hasPrivateModelsToMigrate(): Boolean = app.modelManager.hasPrivateModelsToMigrate()
+
+    fun refreshInstalledModels() = app.modelManager.refreshInstalledModels()
+
+    fun migratePrivateModelsToSharedVault(onDone: (Int) -> Unit = {}) {
+        viewModelScope.launch {
+            val count = app.modelManager.migratePrivateModelsToShared()
+            onDone(count)
+        }
+    }
+
     private fun startOfTodayMs(): Long {
         val cal = Calendar.getInstance()
         cal.set(Calendar.HOUR_OF_DAY, 0)

@@ -1,6 +1,8 @@
 package com.cohere.flow.asr
 
 import android.content.Context
+import android.os.Build
+import android.os.Environment
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -13,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -33,8 +36,13 @@ data class ModelDownloadProgress(
 }
 
 /**
- * Manages resumable downloads, storage accounting, and verification for all
- * Cohere Transcribe 2.0 (Nano 450M & Full 2B) ONNX model variants from Hugging Face.
+ * Manages resumable downloads, storage accounting, and persistent discovery for all
+ * Cohere Transcribe 2.0 (Nano 450M & Full 2B) ONNX model variants.
+ *
+ * Persistent Vault:
+ * When All-Files Access (`MANAGE_EXTERNAL_STORAGE`) is granted, models are stored in
+ * `Internal storage > Models > Cohere` (`/storage/emulated/0/Models/Cohere/<variant_id>`)
+ * so they survive uninstalls, reinstalls, and APK updates cleanly without re-downloading.
  */
 class ModelManager(
     private val context: Context
@@ -42,6 +50,7 @@ class ModelManager(
     companion object {
         private const val TAG = "ModelManager"
         private const val BUFFER_SIZE = 256 * 1024
+        const val SHARED_RELATIVE_PATH = "Models/Cohere"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -64,22 +73,101 @@ class ModelManager(
         refreshInstalledModels()
     }
 
-    fun modelsRootDir(): File {
+    fun hasSharedStorageAccess(): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+    }
+
+    /** Public persistent vault: `/storage/emulated/0/Models/Cohere` (`Internal storage > Models > Cohere`). */
+    fun sharedModelsRootDir(): File {
+        return File(Environment.getExternalStorageDirectory(), SHARED_RELATIVE_PATH)
+    }
+
+    /** Fallback app-private storage used before All-Files Access is granted. */
+    fun privateModelsRootDir(): File {
         val external = context.getExternalFilesDir("cohere_models")
-        val dir = external ?: File(context.filesDir, "cohere_models")
+        return external ?: File(context.filesDir, "cohere_models")
+    }
+
+    /** Active write target directory for new downloads. */
+    fun modelsRootDir(): File {
+        val dir = if (hasSharedStorageAccess()) sharedModelsRootDir() else privateModelsRootDir()
         if (!dir.exists()) dir.mkdirs()
         return dir
     }
 
-    fun getModelDir(variant: CohereModelVariant): File = File(modelsRootDir(), variant.id)
+    fun activeStorageDisplayPath(): String {
+        return if (hasSharedStorageAccess()) {
+            "Internal storage > Models > Cohere"
+        } else {
+            "App Private (Grant storage to persist)"
+        }
+    }
+
+    /**
+     * Resolves where a model variant lives:
+     * Checks persistent `Internal storage > Models > Cohere` first, then falls back to app-private storage.
+     */
+    fun getModelDir(variant: CohereModelVariant): File {
+        if (hasSharedStorageAccess()) {
+            val sharedDir = File(sharedModelsRootDir(), variant.id)
+            if (isModelCompleteInDir(sharedDir, variant)) return sharedDir
+        }
+        val privateDir = File(privateModelsRootDir(), variant.id)
+        if (isModelCompleteInDir(privateDir, variant)) return privateDir
+        return File(modelsRootDir(), variant.id)
+    }
 
     fun isModelInstalled(variant: CohereModelVariant): Boolean {
-        val dir = getModelDir(variant)
-        val marker = File(dir, ".complete")
-        if (!marker.exists()) return false
+        if (hasSharedStorageAccess() && isModelCompleteInDir(File(sharedModelsRootDir(), variant.id), variant)) {
+            return true
+        }
+        return isModelCompleteInDir(File(privateModelsRootDir(), variant.id), variant)
+    }
+
+    fun isModelInSharedVault(variant: CohereModelVariant): Boolean {
+        return hasSharedStorageAccess() && isModelCompleteInDir(File(sharedModelsRootDir(), variant.id), variant)
+    }
+
+    fun hasPrivateModelsToMigrate(): Boolean {
+        if (!hasSharedStorageAccess()) return false
+        return CohereModelVariant.entries.any { variant ->
+            val inPrivate = isModelCompleteInDir(File(privateModelsRootDir(), variant.id), variant)
+            val inShared = isModelCompleteInDir(File(sharedModelsRootDir(), variant.id), variant)
+            inPrivate && !inShared
+        }
+    }
+
+    /** Moves any models downloaded in app-private storage into `Internal storage > Models > Cohere`. */
+    suspend fun migratePrivateModelsToShared(): Int = withContext(Dispatchers.IO) {
+        if (!hasSharedStorageAccess()) return@withContext 0
+        val sharedRoot = sharedModelsRootDir().also { it.mkdirs() }
+        var migrated = 0
+        for (variant in CohereModelVariant.entries) {
+            val src = File(privateModelsRootDir(), variant.id)
+            val dst = File(sharedRoot, variant.id)
+            if (isModelCompleteInDir(src, variant) && !isModelCompleteInDir(dst, variant)) {
+                try {
+                    if (dst.exists()) dst.deleteRecursively()
+                    src.copyRecursively(dst, overwrite = true)
+                    if (isModelCompleteInDir(dst, variant)) {
+                        src.deleteRecursively()
+                        migrated++
+                    }
+                } catch (t: Throwable) {
+                    Log.e(TAG, "Migration failed for ${variant.id}", t)
+                }
+            }
+        }
+        refreshInstalledModels()
+        migrated
+    }
+
+    private fun isModelCompleteInDir(dir: File, variant: CohereModelVariant): Boolean {
+        if (!dir.exists() || !dir.isDirectory) return false
         return variant.requiredFiles().all { spec ->
             val f = File(dir, spec.localRelativePath)
-            f.exists() && f.length() > 100L
+            val part = File(f.parentFile, "${f.name}.part")
+            f.exists() && !part.exists() && f.length() > 100L
         }
     }
 
@@ -90,9 +178,14 @@ class ModelManager(
     }
 
     fun getTotalStorageUsedBytes(): Long {
-        val root = modelsRootDir()
-        if (!root.exists()) return 0L
-        return root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        var total = 0L
+        if (hasSharedStorageAccess()) {
+            val shared = sharedModelsRootDir()
+            if (shared.exists()) total += shared.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        }
+        val priv = privateModelsRootDir()
+        if (priv.exists()) total += priv.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        return total
     }
 
     fun refreshInstalledModels() {
@@ -117,15 +210,17 @@ class ModelManager(
 
     fun deleteModel(variant: CohereModelVariant) {
         cancelDownload(variant)
-        val dir = getModelDir(variant)
-        if (dir.exists()) {
-            dir.deleteRecursively()
+        if (hasSharedStorageAccess()) {
+            val sharedDir = File(sharedModelsRootDir(), variant.id)
+            if (sharedDir.exists()) sharedDir.deleteRecursively()
         }
+        val privDir = File(privateModelsRootDir(), variant.id)
+        if (privDir.exists()) privDir.deleteRecursively()
         refreshInstalledModels()
     }
 
     private suspend fun downloadVariant(variant: CohereModelVariant): Boolean {
-        val dir = getModelDir(variant)
+        val dir = File(modelsRootDir(), variant.id)
         dir.mkdirs()
         val marker = File(dir, ".complete")
         if (marker.exists()) marker.delete()
@@ -141,7 +236,6 @@ class ModelManager(
                 targetFile.parentFile?.mkdirs()
                 val partialFile = File(targetFile.parentFile, "${targetFile.name}.part")
 
-                // Skip already completed file
                 if (targetFile.exists() && targetFile.length() >= (spec.expectedSizeBytes * 0.85).toLong()) {
                     completedPrefixBytes += targetFile.length()
                     continue
@@ -151,7 +245,7 @@ class ModelManager(
                 val url = baseUrl + spec.remotePath
                 val reqBuilder = Request.Builder()
                     .url(url)
-                    .header("User-Agent", "CohereFlow-Android/1.0")
+                    .header("User-Agent", "Cohere-Android/1.2")
                 if (existingBytes > 0L) {
                     reqBuilder.header("Range", "bytes=$existingBytes-")
                 }
@@ -215,7 +309,7 @@ class ModelManager(
 
             marker.writeText("ok:${System.currentTimeMillis()}")
             _downloads.update { it - variant }
-            Log.i(TAG, "Successfully downloaded ${variant.displayName}")
+            Log.i(TAG, "Successfully downloaded ${variant.displayName} into ${dir.absolutePath}")
             return true
         } catch (ce: CancellationException) {
             _downloads.update { it - variant }

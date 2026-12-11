@@ -104,9 +104,9 @@ fun FlowToolsScreen(viewModel: FlowViewModel) {
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "Flow",
+                text = "Tools",
                 style = MaterialTheme.typography.headlineMedium,
-                color = FlowColors.TextPrimary
+                color = FlowColors.SoapstoneGold
             )
             if (subTab in 1..3) {
                 Row(

@@ -9,25 +9,38 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import com.cohere.flow.service.FlowEngineService
 import com.cohere.flow.ui.FlowViewModel
 import com.cohere.flow.ui.screens.FlowToolsScreen
@@ -72,53 +85,10 @@ class MainActivity : ComponentActivity() {
                 Scaffold(
                     containerColor = FlowColors.BgObsidian,
                     bottomBar = {
-                        val navColors = androidx.compose.material3.NavigationBarItemDefaults.colors(
-                            selectedIconColor = FlowColors.SunlitOchre,
-                            selectedTextColor = FlowColors.SunlitOchre,
-                            indicatorColor = FlowColors.SurfacePlinth,
-                            unselectedIconColor = FlowColors.TextMuted,
-                            unselectedTextColor = FlowColors.TextMuted
+                        MonolithFloatingDock(
+                            selectedTab = selectedTab,
+                            onSelectTab = { selectedTab = it }
                         )
-                        NavigationBar(
-                            containerColor = FlowColors.SurfaceCard,
-                            tonalElevation = androidx.compose.ui.unit.Dp.Hairline
-                        ) {
-                            NavigationBarItem(
-                                selected = selectedTab == 0,
-                                onClick = { selectedTab = 0 },
-                                icon = { Icon(Icons.Rounded.GraphicEq, contentDescription = "Studio") },
-                                label = { Text("Studio") },
-                                colors = navColors
-                            )
-                            NavigationBarItem(
-                                selected = selectedTab == 1,
-                                onClick = { selectedTab = 1 },
-                                icon = { Icon(Icons.Rounded.Memory, contentDescription = "Models") },
-                                label = { Text("Models") },
-                                colors = navColors
-                            )
-                            NavigationBarItem(
-                                selected = selectedTab == 2,
-                                onClick = { selectedTab = 2 },
-                                icon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = "Flow") },
-                                label = { Text("Flow") },
-                                colors = navColors
-                            )
-                            NavigationBarItem(
-                                selected = selectedTab == 3,
-                                onClick = { selectedTab = 3 },
-                                icon = { Icon(Icons.Rounded.History, contentDescription = "History") },
-                                label = { Text("History") },
-                                colors = navColors
-                            )
-                            NavigationBarItem(
-                                selected = selectedTab == 4,
-                                onClick = { selectedTab = 4 },
-                                icon = { Icon(Icons.Rounded.Smartphone, contentDescription = "S26") },
-                                label = { Text("S26") },
-                                colors = navColors
-                            )
-                        }
                     }
                 ) { innerPadding ->
                     Box(
@@ -153,6 +123,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Auto-detect models in Internal storage > Models > Cohere immediately after granting storage access
+        viewModel.refreshInstalledModels()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleDeepLink(intent)
@@ -168,6 +144,66 @@ class MainActivity : ComponentActivity() {
             "stop" -> coordinator.stopDictationAndProcess()
             "command" -> coordinator.toggleDictation(commandMode = true)
             "overlay" -> FlowEngineService.toggleOverlay(this)
+        }
+    }
+}
+
+/**
+ * Concept A — Dzimba Monolith Floating Stone Pill Navigation Dock.
+ */
+@Composable
+private fun MonolithFloatingDock(
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit
+) {
+    val items = listOf(
+        Triple(0, Icons.Rounded.Mic, "Studio"),
+        Triple(1, Icons.Rounded.Memory, "Models"),
+        Triple(2, Icons.Rounded.AutoAwesome, "Tools"),
+        Triple(3, Icons.Rounded.Description, "History"),
+        Triple(4, Icons.Rounded.Settings, "S26")
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 28.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(FlowColors.SurfaceCard.copy(alpha = 0.96f))
+                .border(1.dp, FlowColors.BorderSubtle, RoundedCornerShape(28.dp))
+                .padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items.forEach { (idx, icon, desc) ->
+                val selected = selectedTab == idx
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) FlowColors.SurfacePlinth else FlowColors.SurfaceCard.copy(alpha = 0f))
+                        .then(
+                            if (selected) Modifier.border(1.dp, FlowColors.BorderGold.copy(alpha = 0.7f), CircleShape)
+                            else Modifier
+                        )
+                        .clickable { onSelectTab(idx) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = desc,
+                        tint = if (selected) FlowColors.SoapstoneGold else FlowColors.TextMuted,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+            }
         }
     }
 }
