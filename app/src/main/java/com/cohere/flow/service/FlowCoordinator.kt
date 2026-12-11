@@ -21,7 +21,9 @@ import com.cohere.flow.asr.CohereOnnxEngine
 import com.cohere.flow.asr.InferenceProvider
 import com.cohere.flow.asr.ModelManager
 import com.cohere.flow.asr.RemoteTranscribeClient
+import com.cohere.flow.asr.TranscriptMode
 import com.cohere.flow.asr.TranscriptionResult
+import com.cohere.flow.asr.WordTimestamp
 import com.cohere.flow.data.DictationEntryEntity
 import com.cohere.flow.data.FlowDatabase
 import com.cohere.flow.data.FlowPreferences
@@ -35,11 +37,15 @@ import com.cohere.flow.integration.FlowAccessibilityService
 import com.cohere.flow.integration.FlowInputMethodService
 import com.cohere.flow.integration.FlowTileService
 import com.cohere.flow.integration.FlowWidgetProvider
+import com.cohere.flow.integration.PanicLockTileService
 import com.cohere.flow.security.BiometricLockManager
 import com.cohere.flow.security.VaultCrypto
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,6 +54,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.sqrt
 
 sealed class FlowSessionState {
     data object Idle : FlowSessionState()
@@ -79,13 +86,13 @@ sealed class FlowSessionState {
 /**
  * Security-Hardened Central Dictation & Command Orchestrator.
  *
- * Security invariants:
+ * Security & Performance invariants:
  * - Blocks microphone capture while phone keyguard is locked when `blockDictationWhenDeviceLocked` is enabled
  * - Honors Zero-Retention Incognito Mode (zero DB writes, zero audio saved to disk)
  * - Encrypts all Room transcript records & saved `.wav.enc` recordings via hardware-backed AES-256-GCM
- * - Marks clipboard writes with `EXTRA_IS_SENSITIVE` on Android 13+ so One UI hides previews
- * - Shreds temporary remote-API WAV files immediately after request completion
- * - Enforces Auto-Shred retention policy & one-tap Panic Wipe
+ * - Marks clipboard writes with `EXTRA_IS_SENSITIVE` and auto-clears Cohere clips after `clipboardAutoClearSec`
+ * - Supports Live Incremental VAD Chunking so partial captions stream live & long dictations finish in ~200ms
+ * - Supports instant Duress / Quick-Lock (`quickLockVault`): cancels mic, locks vault, wipes clipboard, unloads RAM
  */
 class FlowCoordinator(
     private val context: Context,
@@ -102,13 +109,35 @@ class FlowCoordinator(
 ) {
     companion object {
         private const val TAG = "FlowCoordinator"
+        private const val CLIPBOARD_LABEL = "Cohere"
     }
+
+    private data class PendingVadSegment(
+        val pcm: FloatArray,
+        val startSample: Int,
+        val endSample: Int
+    )
+
+    private data class CommittedStreamChunk(
+        val startSample: Int,
+        val endSample: Int,
+        val text: String,
+        val rawTranscript: String,
+        val wordTimestamps: List<WordTimestamp>,
+        val latencyMs: Long,
+        val modelId: String,
+        val languageCode: String?,
+        val transcriptMode: TranscriptMode
+    )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val isBusy = AtomicBoolean(false)
 
     private val _sessionState = MutableStateFlow<FlowSessionState>(FlowSessionState.Idle)
     val sessionState: StateFlow<FlowSessionState> = _sessionState.asStateFlow()
+
+    private val _livePartialPreview = MutableStateFlow("")
+    val livePartialPreview: StateFlow<String> = _livePartialPreview.asStateFlow()
 
     val audioTelemetry: StateFlow<AudioCaptureEngine.LiveAudioTelemetry> = audioCapture.telemetry
     val engineState: StateFlow<CohereOnnxEngine.EngineState> = onnxEngine.state
@@ -120,6 +149,15 @@ class FlowCoordinator(
     private var currentTargetTextSnapshot = ""
     private var currentActivePkg: String? = null
     private var currentActiveAppLabel: String? = null
+
+    // Live VAD streaming state
+    private val streamChunksLock = Any()
+    private val committedStreamChunks = mutableListOf<CommittedStreamChunk>()
+    private var streamingChannel: Channel<PendingVadSegment>? = null
+    private var streamingJob: Job? = null
+
+    // Auto-clear clipboard timer
+    private var clipboardClearJob: Job? = null
 
     fun hasMicPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -193,14 +231,88 @@ class FlowCoordinator(
 
             FlowEngineService.startRecordingForeground(context)
 
+            // Reset live streaming preview state before starting mic capture
+            cancelStreamingWorker()
+            _livePartialPreview.value = ""
+
+            val enableLiveStream = settings.liveStreamingPreview &&
+                !commandMode &&
+                settings.inferenceProvider == InferenceProvider.ON_DEVICE
+
+            val vadSegmentCallback: ((FloatArray, Int, Int) -> Unit)? = if (enableLiveStream) {
+                val ch = Channel<PendingVadSegment>(Channel.UNLIMITED)
+                streamingChannel = ch
+                streamingJob = scope.launch(Dispatchers.IO) {
+                    for (seg in ch) {
+                        try {
+                            val loaded = onnxEngine.ensureLoaded(
+                                variant = settings.selectedModel,
+                                backend = settings.executionBackend,
+                                threads = settings.intraOpThreads
+                            )
+                            if (loaded.isSuccess) {
+                                val res = onnxEngine.transcribe(
+                                    pcm16k = seg.pcm,
+                                    language = settings.language,
+                                    shortClipFallbackLanguage = settings.shortClipFallbackLanguage,
+                                    transcriptMode = settings.transcriptMode,
+                                    punctuate = settings.punctuate,
+                                    computeWordTimestamps = settings.computeWordTimestamps
+                                )
+                                res.getOrNull()?.let { tr ->
+                                    if (tr.text.isNotBlank()) {
+                                        val offsetSec = seg.startSample.toFloat() / AudioCaptureEngine.SAMPLE_RATE
+                                        val shiftedTs = tr.wordTimestamps.map { wt ->
+                                            wt.copy(
+                                                startSec = wt.startSec + offsetSec,
+                                                endSec = wt.endSec + offsetSec
+                                            )
+                                        }
+                                        val chunk = CommittedStreamChunk(
+                                            startSample = seg.startSample,
+                                            endSample = seg.endSample,
+                                            text = tr.text.trim(),
+                                            rawTranscript = tr.rawTranscript.trim(),
+                                            wordTimestamps = shiftedTs,
+                                            latencyMs = tr.latencyMs,
+                                            modelId = tr.modelId,
+                                            languageCode = tr.languageCode,
+                                            transcriptMode = tr.transcriptMode
+                                        )
+                                        val previewText = synchronized(streamChunksLock) {
+                                            committedStreamChunks.add(chunk)
+                                            committedStreamChunks.joinToString(" ") { it.text }
+                                        }
+                                        _livePartialPreview.value = previewText
+                                    }
+                                }
+                            }
+                        } catch (t: Throwable) {
+                            Log.w(TAG, "Streaming chunk skipped: ${t.message}")
+                        } finally {
+                            seg.pcm.fill(0f)
+                        }
+                    }
+                }
+                val callback: (FloatArray, Int, Int) -> Unit = { slice, startSample, endSample ->
+                    val sent = ch.trySend(PendingVadSegment(slice, startSample, endSample))
+                    if (sent.isFailure) slice.fill(0f)
+                }
+                callback
+            } else {
+                null
+            }
+
             val started = audioCapture.startRecording(
                 whisperMode = settings.whisperMode,
                 vadAutoStopSec = settings.vadAutoStopSec,
                 onAutoSilenceStop = {
                     scope.launch { stopDictationAndProcess() }
-                }
+                },
+                onVadPauseSegmentReady = vadSegmentCallback
             )
             if (!started) {
+                cancelStreamingWorker()
                 _sessionState.value = FlowSessionState.Error("Could not acquire microphone.")
                 vibrateError(settings.hapticFeedback)
                 return@launch
@@ -228,11 +340,45 @@ class FlowCoordinator(
         }
     }
 
+    private fun cancelStreamingWorker() {
+        streamingChannel?.close()
+        streamingChannel = null
+        streamingJob?.cancel()
+        streamingJob = null
+        synchronized(streamChunksLock) {
+            committedStreamChunks.clear()
+        }
+        _livePartialPreview.value = ""
+    }
+
     fun cancelDictation() {
         audioCapture.cancelRecording()
+        cancelStreamingWorker()
         _sessionState.value = FlowSessionState.Idle
         FlowEngineService.downgradeToIdleForeground(context)
         FlowTileService.requestTileRefresh(context)
+    }
+
+    /**
+     * Duress / Quick-Lock Lockdown (triggered by Floating Pill 3-tap or Quick Settings "Cohere Lock" tile):
+     * - Cancels active mic capture & streaming worker
+     * - Locks biometric vault immediately
+     * - Unconditionally clears system clipboard
+     * - Unloads warm ONNX sessions from RAM
+     * - Hides the Floating Pill
+     */
+    fun quickLockVault() {
+        cancelDictation()
+        biometricLock.lockNow()
+        clearClipboardNow()
+        FlowEngineService.setOverlayVisible(context, false)
+        scope.launch {
+            onnxEngine.unload()
+            val settings = preferences.current()
+            if (settings.hapticFeedback) vibrateQuickLock()
+            FlowTileService.requestTileRefresh(context)
+            PanicLockTileService.requestTileRefresh(context)
+        }
     }
 
     fun stopDictationAndProcess() {
@@ -248,13 +394,14 @@ class FlowCoordinator(
                 playCue(settings.soundCues, start = false)
 
                 if (pcm.size < 2400) {
+                    cancelStreamingWorker()
                     _sessionState.value = FlowSessionState.Idle
                     return@launch
                 }
 
                 _sessionState.value = FlowSessionState.Transcribing(
                     isCommandMode = currentCommandMode,
-                    statusText = if (currentCommandMode) "Understanding voice command..." else "Transcribing locally..."
+                    statusText = if (currentCommandMode) "Understanding voice command..." else "Finishing transcript..."
                 )
 
                 val audioDurationMs = (pcm.size * 1000L) / AudioCaptureEngine.SAMPLE_RATE
@@ -270,6 +417,16 @@ class FlowCoordinator(
                     } else null
                 }
 
+                // Drain any in-flight live streaming chunk so we can stitch + transcribe ONLY the short tail!
+                streamingChannel?.close()
+                streamingJob?.join()
+                streamingChannel = null
+                streamingJob = null
+
+                val priorChunks = synchronized(streamChunksLock) {
+                    committedStreamChunks.toList().also { committedStreamChunks.clear() }
+                }
+
                 val asrResult: Result<TranscriptionResult> = when (settings.inferenceProvider) {
                     InferenceProvider.ON_DEVICE -> {
                         val loadRes = onnxEngine.ensureLoaded(
@@ -279,6 +436,76 @@ class FlowCoordinator(
                         )
                         if (loadRes.isFailure) {
                             Result.failure(loadRes.exceptionOrNull()!!)
+                        } else if (priorChunks.isNotEmpty() && !currentCommandMode) {
+                            // Fast incremental stitch: transcribe ONLY the trailing un-processed tail!
+                            val coveredSamples = priorChunks.maxOf { it.endSample }.coerceIn(0, pcm.size)
+                            val tailLen = pcm.size - coveredSamples
+                            val tailResult: TranscriptionResult? = if (tailLen >= 4800) {
+                                val tailPcm = pcm.copyOfRange(coveredSamples, pcm.size)
+                                val tailHasEnergy = computeRms(tailPcm) > 0.004f
+                                val res = if (tailHasEnergy) {
+                                    onnxEngine.transcribe(
+                                        pcm16k = tailPcm,
+                                        language = settings.language,
+                                        shortClipFallbackLanguage = settings.shortClipFallbackLanguage,
+                                        transcriptMode = settings.transcriptMode,
+                                        punctuate = settings.punctuate,
+                                        computeWordTimestamps = settings.computeWordTimestamps
+                                    ).getOrNull()
+                                } else null
+                                tailPcm.fill(0f)
+                                res
+                            } else {
+                                null
+                            }
+
+                            val combinedText = buildString {
+                                priorChunks.forEach { chunk ->
+                                    if (chunk.text.isNotBlank()) {
+                                        if (isNotEmpty()) append(' ')
+                                        append(chunk.text)
+                                    }
+                                }
+                                val tailText = tailResult?.text?.trim().orEmpty()
+                                if (tailText.isNotBlank()) {
+                                    if (isNotEmpty()) append(' ')
+                                    append(tailText)
+                                }
+                            }
+                            val combinedRaw = buildString {
+                                priorChunks.forEach { chunk ->
+                                    if (chunk.rawTranscript.isNotBlank()) {
+                                        if (isNotEmpty()) append(' ')
+                                        append(chunk.rawTranscript)
+                                    }
+                                }
+                                val tailRaw = tailResult?.rawTranscript?.trim().orEmpty()
+                                if (tailRaw.isNotBlank()) {
+                                    if (isNotEmpty()) append(' ')
+                                    append(tailRaw)
+                                }
+                            }
+                            val tailOffsetSec = coveredSamples.toFloat() / AudioCaptureEngine.SAMPLE_RATE
+                            val combinedTs = buildList {
+                                priorChunks.forEach { addAll(it.wordTimestamps) }
+                                tailResult?.wordTimestamps?.forEach { wt ->
+                                    add(wt.copy(startSec = wt.startSec + tailOffsetSec, endSec = wt.endSec + tailOffsetSec))
+                                }
+                            }
+                            val finalTailLatency = (tailResult?.latencyMs ?: 12L).coerceAtLeast(1L)
+                            val lastChunk = priorChunks.last()
+                            Result.success(
+                                TranscriptionResult(
+                                    text = combinedText,
+                                    rawTranscript = combinedRaw,
+                                    wordTimestamps = combinedTs,
+                                    latencyMs = finalTailLatency,
+                                    audioDurationMs = audioDurationMs,
+                                    modelId = tailResult?.modelId ?: lastChunk.modelId,
+                                    languageCode = tailResult?.languageCode ?: lastChunk.languageCode,
+                                    transcriptMode = tailResult?.transcriptMode ?: lastChunk.transcriptMode
+                                )
+                            )
                         } else {
                             onnxEngine.transcribe(
                                 pcm16k = pcm,
@@ -312,6 +539,7 @@ class FlowCoordinator(
 
                 // Zero raw PCM buffer in memory immediately after transcription
                 pcm.fill(0f)
+                _livePartialPreview.value = ""
 
                 if (asrResult.isFailure) {
                     encryptedAudioFile?.let { vaultCrypto.secureShredFile(it) }
@@ -341,14 +569,22 @@ class FlowCoordinator(
                 Log.e(TAG, "Error processing dictation", t)
                 _sessionState.value = FlowSessionState.Error(t.message ?: "Unexpected error")
             } finally {
-                // Always shred transient remote WAV if one was created
+                // Always shred transient remote WAV & clear live preview
                 transientRemoteWav?.let { vaultCrypto.secureShredFile(it) }
+                _livePartialPreview.value = ""
                 isBusy.set(false)
                 FlowEngineService.downgradeToIdleForeground(context)
                 FlowTileService.requestTileRefresh(context)
                 FlowWidgetProvider.updateAllWidgets(context)
             }
         }
+    }
+
+    private fun computeRms(samples: FloatArray): Float {
+        if (samples.isEmpty()) return 0f
+        var sumSq = 0.0
+        for (s in samples) sumSq += s.toDouble() * s.toDouble()
+        return sqrt(sumSq / samples.size).toFloat()
     }
 
     private suspend fun handleDictationResult(
@@ -383,7 +619,12 @@ class FlowCoordinator(
         }
 
         val finalText = processed.finalText
-        val deliveredTarget = deliverText(finalText, settings.fallbackToClipboardWhenNoFocus, settings.sensitiveClipboard)
+        val deliveredTarget = deliverText(
+            text = finalText,
+            clipboardFallback = settings.fallbackToClipboardWhenNoFocus,
+            sensitiveClipboard = settings.sensitiveClipboard,
+            clipboardAutoClearSec = settings.clipboardAutoClearSec
+        )
         val wordCount = finalText.trim().split(Regex("\\s+")).count { it.isNotEmpty() }
 
         // Zero-Retention Incognito Mode: skip DB storage entirely!
@@ -442,7 +683,7 @@ class FlowCoordinator(
                 val replaced = ime?.replaceText(action.newText) == true ||
                     a11y?.replaceSelectedOrFocusedText(action.newText) == true
                 if (!replaced) {
-                    copyToClipboard(action.newText, settings.sensitiveClipboard)
+                    copyToClipboard(action.newText, settings.sensitiveClipboard, settings.clipboardAutoClearSec)
                     "${action.summary} (copied)"
                 } else {
                     action.summary
@@ -455,7 +696,9 @@ class FlowCoordinator(
                 "Selected all text"
             }
             CommandAction.CopyAll -> {
-                if (currentTargetTextSnapshot.isNotBlank()) copyToClipboard(currentTargetTextSnapshot, settings.sensitiveClipboard)
+                if (currentTargetTextSnapshot.isNotBlank()) {
+                    copyToClipboard(currentTargetTextSnapshot, settings.sensitiveClipboard, settings.clipboardAutoClearSec)
+                }
                 "Copied text"
             }
             is CommandAction.NoOp -> action.reason
@@ -494,7 +737,12 @@ class FlowCoordinator(
         )
     }
 
-    private fun deliverText(text: String, clipboardFallback: Boolean, sensitiveClipboard: Boolean): String {
+    private fun deliverText(
+        text: String,
+        clipboardFallback: Boolean,
+        sensitiveClipboard: Boolean,
+        clipboardAutoClearSec: Int
+    ): String {
         val ime = FlowInputMethodService.instance
         if (ime != null && ime.isInputActive && ime.commitDictatedText(text)) {
             return currentActiveAppLabel ?: "Active Field (IME)"
@@ -515,7 +763,7 @@ class FlowCoordinator(
         }
 
         if (clipboardFallback) {
-            copyToClipboard(text, sensitiveClipboard)
+            copyToClipboard(text, sensitiveClipboard, clipboardAutoClearSec)
             return "Clipboard"
         }
         return "History Only"
@@ -535,15 +783,49 @@ class FlowCoordinator(
         return false
     }
 
-    fun copyToClipboard(text: String, markSensitive: Boolean = true) {
+    fun copyToClipboard(
+        text: String,
+        markSensitive: Boolean = true,
+        autoClearSec: Int = 30
+    ) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val clip = ClipData.newPlainText("Cohere", text)
+        val clip = ClipData.newPlainText(CLIPBOARD_LABEL, text)
         if (markSensitive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             clip.description.extras = PersistableBundle().apply {
                 putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
             }
         }
         cm.setPrimaryClip(clip)
+
+        // Schedule automatic clipboard wipe after configured duration
+        clipboardClearJob?.cancel()
+        if (autoClearSec > 0) {
+            clipboardClearJob = scope.launch {
+                delay(autoClearSec * 1000L)
+                clearClipboardIfOwnedByCohere()
+            }
+        }
+    }
+
+    private fun clearClipboardIfOwnedByCohere() {
+        runCatching {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val label = cm.primaryClipDescription?.label?.toString()
+            if (label == CLIPBOARD_LABEL && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                cm.clearPrimaryClip()
+            }
+        }
+    }
+
+    fun clearClipboardNow() {
+        clipboardClearJob?.cancel()
+        clipboardClearJob = null
+        runCatching {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                cm.clearPrimaryClip()
+            }
+        }
     }
 
     private fun readClipboardText(): String {
@@ -585,10 +867,7 @@ class FlowCoordinator(
         database.dictationDao().clearAll()
 
         withContext(Dispatchers.Main.immediate) {
-            runCatching {
-                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) cm.clearPrimaryClip()
-            }
+            clearClipboardNow()
             _sessionState.value = FlowSessionState.Idle
         }
     }
@@ -679,6 +958,24 @@ class FlowCoordinator(
 
     private fun vibrateStop(enabled: Boolean) {
         if (enabled) vibrateEffect(VibrationEffect.EFFECT_DOUBLE_CLICK)
+    }
+
+    private fun vibrateQuickLock() {
+        runCatching {
+            val vib = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            }
+            vib.vibrate(
+                VibrationEffect.createWaveform(
+                    longArrayOf(0L, 28L, 45L, 28L, 45L, 55L),
+                    intArrayOf(0, 180, 0, 180, 0, 255),
+                    -1
+                )
+            )
+        }
     }
 
     private fun vibrateError(enabled: Boolean) {

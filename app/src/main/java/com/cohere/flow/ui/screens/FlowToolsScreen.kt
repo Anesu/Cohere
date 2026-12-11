@@ -246,9 +246,16 @@ private fun EditIntelligenceTab(viewModel: FlowViewModel, settings: FlowSettings
     // Progressive Disclosure: Audio & Timing Controls
     DisclosureSection(
         title = "Audio & Auto-Stop",
-        badge = if (settings.vadAutoStopSec < 0.8f) "Manual" else "${"%.1f".format(settings.vadAutoStopSec)}s",
+        badge = if (settings.liveStreamingPreview) "Live VAD" else if (settings.vadAutoStopSec < 0.8f) "Manual" else "${"%.1f".format(settings.vadAutoStopSec)}s",
         icon = Icons.Rounded.Schedule
     ) {
+        CompactToggleRow(
+            title = "Live Streaming Preview",
+            checked = settings.liveStreamingPreview,
+            onCheckedChange = { v -> viewModel.updateSettings { it.copy(liveStreamingPreview = v) } },
+            icon = Icons.Rounded.Bolt,
+            hint = "Streams partial captions on natural pauses & cuts finish latency on long dictations."
+        )
         CompactToggleRow(
             title = "Spoken Line Breaks",
             checked = settings.parseSpokenFormatting,

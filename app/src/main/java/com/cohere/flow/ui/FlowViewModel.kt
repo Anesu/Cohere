@@ -54,6 +54,7 @@ class FlowViewModel : ViewModel() {
     )
 
     val sessionState = app.coordinator.sessionState
+    val livePartialPreview = app.coordinator.livePartialPreview
     val audioTelemetry = app.coordinator.audioTelemetry
     val engineState = app.coordinator.engineState
     val downloads = app.modelManager.downloads
@@ -288,8 +289,8 @@ class FlowViewModel : ViewModel() {
 
     fun copyText(text: String) {
         viewModelScope.launch {
-            val sensitive = prefs.current().sensitiveClipboard
-            app.coordinator.copyToClipboard(text, sensitive)
+            val s = prefs.current()
+            app.coordinator.copyToClipboard(text, s.sensitiveClipboard, s.clipboardAutoClearSec)
         }
     }
 
@@ -310,6 +311,8 @@ class FlowViewModel : ViewModel() {
     fun isVaultHardwareBacked(): Boolean = vault.isStrongBoxOrTeeReady
 
     fun lockVaultNow() = app.biometricLock.lockNow()
+
+    fun quickLockVault() = app.coordinator.quickLockVault()
 
     fun refreshInstalledModels() {
         viewModelScope.launch(Dispatchers.IO) {

@@ -76,7 +76,8 @@ class AudioCaptureEngine(
     fun startRecording(
         whisperMode: Boolean = false,
         vadAutoStopSec: Float = 0f, // 0 = disabled
-        onAutoSilenceStop: (() -> Unit)? = null
+        onAutoSilenceStop: (() -> Unit)? = null,
+        onVadPauseSegmentReady: ((pcmSlice: FloatArray, startSample: Int, endSample: Int) -> Unit)? = null
     ): Boolean {
         if (_isRecording.value) return true
 
@@ -119,6 +120,7 @@ class AudioCaptureEngine(
         }
 
         synchronized(sampleChunks) {
+            sampleChunks.forEach { it.fill(0) }
             sampleChunks.clear()
             totalSamplesCaptured = 0
         }
@@ -137,6 +139,14 @@ class AudioCaptureEngine(
             val vadThreshold = if (whisperMode) 0.008f else 0.022f
             val barHistory = FloatArray(WAVEFORM_BARS) { 0.08f }
 
+            // Incremental VAD streaming chunk trackers
+            var lastCommittedSample = 0
+            var speechInSegment = false
+            var segmentSilenceStartMs = 0L
+            val minStreamChunkSamples = (SAMPLE_RATE * 1.1f).toInt()
+            val maxStreamChunkSamples = SAMPLE_RATE * 18
+            val pauseBoundaryMs = 550L
+
             while (isActive && _isRecording.value) {
                 val read = recorder.read(buf, 0, buf.size)
                 if (read <= 0) continue
@@ -150,11 +160,13 @@ class AudioCaptureEngine(
                 val rawRms = sqrt(sumSq / read).toFloat()
                 val boostedRms = if (whisperMode) min(1f, rawRms * 6.5f) else min(1f, rawRms * 3.8f)
 
+                val currentTotal: Int
                 synchronized(sampleChunks) {
                     if (totalSamplesCaptured < SAMPLE_RATE * MAX_RECORD_SECONDS) {
                         sampleChunks.add(copy)
                         totalSamplesCaptured += read
                     }
+                    currentTotal = totalSamplesCaptured
                 }
 
                 // Shift live waveform bars for fluid visualizer animation
@@ -168,6 +180,10 @@ class AudioCaptureEngine(
                 if (rawRms >= vadThreshold) {
                     speechSeen = true
                     lastVoiceMs = now
+                    speechInSegment = true
+                    segmentSilenceStartMs = 0L
+                } else if (speechInSegment && segmentSilenceStartMs == 0L) {
+                    segmentSilenceStartMs = now
                 }
 
                 _telemetry.value = LiveAudioTelemetry(
@@ -177,6 +193,28 @@ class AudioCaptureEngine(
                     speechDetected = speechSeen
                 )
 
+                // Emit natural pause-bounded chunk for live incremental preview
+                if (onVadPauseSegmentReady != null) {
+                    val pendingSamples = currentTotal - lastCommittedSample
+                    val hitPause = speechInSegment &&
+                        segmentSilenceStartMs > 0L &&
+                        (now - segmentSilenceStartMs) >= pauseBoundaryMs &&
+                        pendingSamples >= minStreamChunkSamples
+                    val hitCeiling = speechInSegment && pendingSamples >= maxStreamChunkSamples
+
+                    if (hitPause || hitCeiling) {
+                        val startIdx = lastCommittedSample
+                        val endIdx = currentTotal
+                        val slice = snapshotSamplesRange(startIdx, endIdx, whisperMode)
+                        lastCommittedSample = endIdx
+                        speechInSegment = false
+                        segmentSilenceStartMs = 0L
+                        if (slice.isNotEmpty()) {
+                            onVadPauseSegmentReady(slice, startIdx, endIdx)
+                        }
+                    }
+                }
+
                 if (vadAutoStopSec > 0f && speechSeen && (now - lastVoiceMs) >= (vadAutoStopSec * 1000f).toLong()) {
                     onAutoSilenceStop?.invoke()
                     break
@@ -184,6 +222,37 @@ class AudioCaptureEngine(
             }
         }
         return true
+    }
+
+    /** Extracts a float32 PCM slice `[startSample, endSample)` safely without disrupting live recording. */
+    private fun snapshotSamplesRange(startSample: Int, endSample: Int, whisperMode: Boolean): FloatArray {
+        val count = (endSample - startSample).coerceAtLeast(0)
+        if (count == 0) return FloatArray(0)
+        val out = FloatArray(count)
+        synchronized(sampleChunks) {
+            var globalIdx = 0
+            var outIdx = 0
+            for (chunk in sampleChunks) {
+                val chunkEnd = globalIdx + chunk.size
+                if (chunkEnd <= startSample) {
+                    globalIdx = chunkEnd
+                    continue
+                }
+                if (globalIdx >= endSample) break
+                val from = max(0, startSample - globalIdx)
+                val to = min(chunk.size, endSample - globalIdx)
+                for (i in from until to) {
+                    if (outIdx < count) {
+                        out[outIdx++] = chunk[i] / 32768f
+                    }
+                }
+                globalIdx = chunkEnd
+            }
+        }
+        if (whisperMode && out.isNotEmpty()) {
+            applyWhisperEnhancement(out)
+        }
+        return out
     }
 
     /**
@@ -212,6 +281,7 @@ class AudioCaptureEngine(
                 for (s in chunk) {
                     out[offset++] = s / 32768f
                 }
+                chunk.fill(0)
             }
             sampleChunks.clear()
             totalSamplesCaptured = 0
@@ -231,6 +301,7 @@ class AudioCaptureEngine(
         try { audioRecord?.release() } catch (_: Throwable) {}
         audioRecord = null
         synchronized(sampleChunks) {
+            sampleChunks.forEach { it.fill(0) }
             sampleChunks.clear()
             totalSamplesCaptured = 0
         }

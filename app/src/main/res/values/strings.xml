@@ -8,6 +8,7 @@
     <string name="ime_service_label">Cohere Voice Keyboard</string>
     <string name="ime_subtype_label">Cohere Voice (14 Languages)</string>
     <string name="tile_label">Cohere</string>
+    <string name="panic_lock_tile_label">Cohere Lock</string>
     <string name="widget_label">Cohere Quick Dictate</string>
     <string name="widget_description">One-tap dictation, Command Mode, and floating pill toggle powered by Cohere Transcribe 2.</string>
     <string name="shortcut_dictate_short">Dictate</string>

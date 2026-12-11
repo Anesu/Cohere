@@ -149,16 +149,17 @@ class FlowEngineService : Service() {
             }
         }
 
-        // 2. Overlay visibility & 30fps waveform rendering (only runs UI draw while overlay is active)
+        // 2. Overlay visibility, 30fps waveform rendering, and live VAD streaming preview caption
         serviceScope.launch {
             combine(
                 app.coordinator.sessionState,
                 app.coordinator.audioTelemetry,
                 app.preferences.settingsFlow,
-                FlowAccessibilityService.isTextFieldFocused
-            ) { session, telemetry, settings, fieldFocused ->
-                Quad(session, telemetry, settings, fieldFocused)
-            }.collect { (session, telemetry, settings, fieldFocused) ->
+                FlowAccessibilityService.isTextFieldFocused,
+                app.coordinator.livePartialPreview
+            ) { session, telemetry, settings, fieldFocused, livePreview ->
+                OverlayRenderFrame(session, telemetry, settings, fieldFocused, livePreview)
+            }.collect { (session, telemetry, settings, fieldFocused, livePreview) ->
                 if (settings.overlayEnabled && Settings.canDrawOverlays(this@FlowEngineService)) {
                     val shouldShow = !settings.autoShowOverlayOnFocus ||
                         fieldFocused ||
@@ -172,11 +173,19 @@ class FlowEngineService : Service() {
                     }
                 }
                 if (overlayManager.isShowing) {
-                    overlayManager.render(session, telemetry, settings)
+                    overlayManager.render(session, telemetry, settings, livePreview)
                 }
             }
         }
     }
+
+    private data class OverlayRenderFrame(
+        val session: FlowSessionState,
+        val telemetry: com.cohere.flow.asr.AudioCaptureEngine.LiveAudioTelemetry,
+        val settings: com.cohere.flow.data.FlowSettings,
+        val fieldFocused: Boolean,
+        val livePreview: String
+    )
 
     private var lastNotificationSubtitle: String = ""
 
@@ -295,6 +304,4 @@ class FlowEngineService : Service() {
             .addAction(R.drawable.ic_flow_bubble, "Pill", toggleOverlayPi)
             .build()
     }
-
-    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 }

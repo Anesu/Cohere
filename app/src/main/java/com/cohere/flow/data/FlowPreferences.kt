@@ -82,6 +82,9 @@ data class FlowSettings(
     val autoShredDays: Int = 0,                     // 0=Off, 1, 7, 30 days
     val blockDictationWhenDeviceLocked: Boolean = true,
     val sensitiveClipboard: Boolean = true,         // EXTRA_IS_SENSITIVE hides One UI clipboard preview
+    val clipboardAutoClearSec: Int = 30,            // 0=Off, 30s, 60s, 120s auto-wipe of Cohere clipboard items
+    val pillTripleTapQuickLock: Boolean = true,     // 3-tap Floating Pill duress/quick-lock gesture
+    val liveStreamingPreview: Boolean = true,       // Incremental VAD chunking + live partial captions
     val allowExternalAutomation: Boolean = false,   // Gates exported BroadcastReceiver against rogue apps
 
     // Optional Cloud / Self-Hosted vLLM & LLM Post-Editor (API keys stored AES-256-GCM encrypted)
@@ -149,6 +152,9 @@ class FlowPreferences(
         val AUTO_SHRED_DAYS = intPreferencesKey("auto_shred_days")
         val BLOCK_WHEN_LOCKED = booleanPreferencesKey("block_when_locked")
         val SENSITIVE_CLIPBOARD = booleanPreferencesKey("sensitive_clipboard")
+        val CLIPBOARD_AUTO_CLEAR_SEC = intPreferencesKey("clipboard_auto_clear_sec")
+        val PILL_TRIPLE_TAP_QUICK_LOCK = booleanPreferencesKey("pill_triple_tap_quick_lock")
+        val LIVE_STREAMING_PREVIEW = booleanPreferencesKey("live_streaming_preview")
         val ALLOW_EXTERNAL_AUTOMATION = booleanPreferencesKey("allow_external_automation")
 
         val REMOTE_API_KEY = stringPreferencesKey("remote_api_key")
@@ -200,6 +206,9 @@ class FlowPreferences(
             autoShredDays = p[Keys.AUTO_SHRED_DAYS] ?: 0,
             blockDictationWhenDeviceLocked = p[Keys.BLOCK_WHEN_LOCKED] ?: true,
             sensitiveClipboard = p[Keys.SENSITIVE_CLIPBOARD] ?: true,
+            clipboardAutoClearSec = p[Keys.CLIPBOARD_AUTO_CLEAR_SEC] ?: 30,
+            pillTripleTapQuickLock = p[Keys.PILL_TRIPLE_TAP_QUICK_LOCK] ?: true,
+            liveStreamingPreview = p[Keys.LIVE_STREAMING_PREVIEW] ?: true,
             allowExternalAutomation = p[Keys.ALLOW_EXTERNAL_AUTOMATION] ?: false,
             remoteApiKey = vaultCrypto.decryptString(p[Keys.REMOTE_API_KEY] ?: ""),
             remoteEndpointUrl = p[Keys.REMOTE_ENDPOINT] ?: "",
@@ -254,6 +263,9 @@ class FlowPreferences(
             p[Keys.AUTO_SHRED_DAYS] = updated.autoShredDays
             p[Keys.BLOCK_WHEN_LOCKED] = updated.blockDictationWhenDeviceLocked
             p[Keys.SENSITIVE_CLIPBOARD] = updated.sensitiveClipboard
+            p[Keys.CLIPBOARD_AUTO_CLEAR_SEC] = updated.clipboardAutoClearSec
+            p[Keys.PILL_TRIPLE_TAP_QUICK_LOCK] = updated.pillTripleTapQuickLock
+            p[Keys.LIVE_STREAMING_PREVIEW] = updated.liveStreamingPreview
             p[Keys.ALLOW_EXTERNAL_AUTOMATION] = updated.allowExternalAutomation
             p[Keys.REMOTE_API_KEY] = vaultCrypto.encryptString(updated.remoteApiKey)
             p[Keys.REMOTE_ENDPOINT] = updated.remoteEndpointUrl

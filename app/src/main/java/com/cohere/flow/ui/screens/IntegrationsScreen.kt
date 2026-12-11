@@ -442,6 +442,48 @@ fun IntegrationsScreen(
                 hint = "Marks copied thoughts EXTRA_IS_SENSITIVE so One UI hides clipboard popups."
             )
 
+            // Auto-Clear Clipboard Timer Pills (Off / 30s / 60s / 2m)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Auto-Clear Clipboard",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FlowColors.TextSecondary
+                )
+                val clipOptions = listOf(0 to "Off", 30 to "30s", 60 to "60s", 120 to "2m")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
+                ) {
+                    clipOptions.forEach { (sec, label) ->
+                        val chosen = settings.clipboardAutoClearSec == sec
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(GoldenSpace.sm))
+                                .background(if (chosen) FlowColors.SoapstoneGold else FlowColors.SurfaceElevated)
+                                .clickable { viewModel.updateSettings { it.copy(clipboardAutoClearSec = sec) } }
+                                .padding(vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
+                                color = if (chosen) FlowColors.BgObsidian else FlowColors.TextPrimary
+                            )
+                        }
+                    }
+                }
+            }
+
+            CompactToggleRow(
+                title = "Pill 3-Tap Quick Lock",
+                checked = settings.pillTripleTapQuickLock,
+                onCheckedChange = { v -> viewModel.updateSettings { it.copy(pillTripleTapQuickLock = v) } },
+                icon = Icons.Rounded.TouchApp,
+                hint = "Triple-tap the Floating Pill (or tap Quick Settings 'Cohere Lock') to lock vault, clear clipboard & unload RAM."
+            )
+
             CompactToggleRow(
                 title = "Allow External Broadcasts",
                 checked = settings.allowExternalAutomation,
@@ -486,19 +528,38 @@ fun IntegrationsScreen(
 
             Spacer(Modifier.height(4.dp))
 
-            // Panic Wipe Action
-            OutlinedButton(
-                onClick = { showPanicWipeDialog = true },
-                modifier = Modifier.fillMaxWidth()
+            // Instant Duress / Quick Lock + Panic Wipe Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteForever,
-                    contentDescription = null,
-                    tint = FlowColors.TerracottaPulse,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(GoldenSpace.sm))
-                Text("Panic Wipe All History & Audio", color = FlowColors.TerracottaPulse)
+                OutlinedButton(
+                    onClick = { viewModel.quickLockVault() },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = FlowColors.SoapstoneGold,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Quick Lock", color = FlowColors.SoapstoneGold)
+                }
+
+                OutlinedButton(
+                    onClick = { showPanicWipeDialog = true },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteForever,
+                        contentDescription = null,
+                        tint = FlowColors.TerracottaPulse,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Panic Wipe", color = FlowColors.TerracottaPulse)
+                }
             }
         }
 

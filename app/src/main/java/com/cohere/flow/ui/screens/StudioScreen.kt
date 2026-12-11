@@ -88,6 +88,7 @@ fun StudioScreen(
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
     val session by viewModel.sessionState.collectAsState()
+    val livePartialPreview by viewModel.livePartialPreview.collectAsState()
     val telemetry by viewModel.audioTelemetry.collectAsState()
     val engineState by viewModel.engineState.collectAsState()
     val installedModels by viewModel.installedModels.collectAsState()
@@ -382,6 +383,21 @@ fun StudioScreen(
                     .padding(horizontal = 24.dp)
                     .height(44.dp)
             )
+
+            AnimatedVisibility(visible = isRecording && livePartialPreview.isNotBlank()) {
+                Text(
+                    text = if (livePartialPreview.length > 110) "…" + livePartialPreview.takeLast(108) else livePartialPreview,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FlowColors.SunlitOchre,
+                    maxLines = 2,
+                    modifier = Modifier
+                        .padding(horizontal = 20.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(FlowColors.BgObsidian.copy(alpha = 0.72f))
+                        .border(1.dp, FlowColors.BorderGold.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
 
             Spacer(Modifier.height(14.dp))
 

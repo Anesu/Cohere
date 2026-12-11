@@ -211,12 +211,26 @@
                 android:resource="@xml/recognition_service" />
         </service>
 
-        <!-- 9. Quick Settings Tile -->
+        <!-- 9. Quick Settings Tiles (Dictate + Panic Lock) -->
         <service
             android:name=".integration.FlowTileService"
             android:exported="true"
             android:icon="@drawable/ic_flow_mic"
             android:label="@string/tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
+
+        <service
+            android:name=".integration.PanicLockTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_vault_lock"
+            android:label="@string/panic_lock_tile_label"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

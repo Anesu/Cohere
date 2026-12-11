@@ -12,6 +12,8 @@ import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -30,12 +32,8 @@ import kotlin.math.roundToInt
 /**
  * Over-the-Top Floating Dictation Pill (`TYPE_APPLICATION_OVERLAY`) styled in the
  * **Dzimba Monolith** aesthetic (basalt stone capsule, double burnished soapstone-gold rim,
- * terracotta pulse dot, multi-cluster golden Mbira waveform, and floating Undo / Copy micro-pills).
- *
- * Supports live user-configurable:
- * - Resize scale (`overlayScale`: 0.65x – 1.50x)
- * - Active transparency (`overlayOpacity`: 25% – 100%)
- * - Idle ghost transparency (`overlayIdleOpacity`: 15% – 100%)
+ * terracotta pulse dot, multi-cluster golden Mbira waveform, live VAD streaming preview caption,
+ * floating Undo / Copy micro-pills, and triple-tap Duress/Quick-Lock gesture).
  */
 class FloatingOverlayManager(
     private val context: Context,
@@ -46,6 +44,7 @@ class FloatingOverlayManager(
 
     private var rootContainer: LinearLayout? = null
     private var pillCanvas: MonolithPillView? = null
+    private var livePreviewLabel: TextView? = null
     private var actionBar: LinearLayout? = null
     private var undoBtn: TextView? = null
     private var copyBtn: TextView? = null
@@ -99,7 +98,24 @@ class FloatingOverlayManager(
         setupTouchGestures(pill, params)
         pillCanvas = pill
 
-        // 2. Floating Carved-Stone Micro-Pills Bar (Undo | Copy | ✦ | ✕) matching the mockup
+        // 2. Live Incremental VAD Streaming Preview Caption Pill (appears beneath pill while speaking)
+        val preview = TextView(context).apply {
+            setTextColor(Color.parseColor("#F3EDE2"))
+            textSize = 11.5f
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.START
+            maxWidth = dp(248f)
+            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#EC181612"))
+                cornerRadius = dp(14f).toFloat()
+                setStroke(dp(1f), Color.parseColor("#88DDA853"))
+            }
+            visibility = View.GONE
+        }
+        livePreviewLabel = preview
+
+        // 3. Floating Carved-Stone Micro-Pills Bar (Undo | Copy | ✦ | ✕) matching the mockup
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -111,7 +127,13 @@ class FloatingOverlayManager(
             hideActionBar()
         }
         val copy = makeStonePill("⧉ Copy", "#DDA853") {
-            if (lastCompletedText.isNotBlank()) coordinator.copyToClipboard(lastCompletedText)
+            if (lastCompletedText.isNotBlank()) {
+                coordinator.copyToClipboard(
+                    text = lastCompletedText,
+                    markSensitive = latestSettings.sensitiveClipboard,
+                    autoClearSec = latestSettings.clipboardAutoClearSec
+                )
+            }
             hideActionBar()
         }
         val cmd = makeStonePill("✦", "#B38CD9") {
@@ -149,12 +171,18 @@ class FloatingOverlayManager(
         bar.addView(err)
         actionBar = bar
 
+        val previewLp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6f) }
+
         val barLp = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(6f) }
 
         container.addView(pill)
+        container.addView(preview, previewLp)
         container.addView(bar, barLp)
         rootContainer = container
 
@@ -198,6 +226,7 @@ class FloatingOverlayManager(
         var dragging = false
         var longPressTriggered = false
         var longPressRunnable: Runnable? = null
+        val rapidTapTimestamps = ArrayDeque<Long>()
 
         view.setOnTouchListener { _, event ->
             val dm = context.resources.displayMetrics
@@ -216,6 +245,7 @@ class FloatingOverlayManager(
                     val lpRun = Runnable {
                         if (!dragging) {
                             longPressTriggered = true
+                            rapidTapTimestamps.clear()
                             val state = coordinator.sessionState.value
                             if (state is FlowSessionState.Recording) {
                                 coordinator.cancelDictation()
@@ -233,6 +263,7 @@ class FloatingOverlayManager(
                     val dy = (event.rawY - touchY).toInt()
                     if (abs(dx) > dp(8f) || abs(dy) > dp(8f)) {
                         dragging = true
+                        rapidTapTimestamps.clear()
                         longPressRunnable?.let { mainHandler.removeCallbacks(it) }
                     }
                     if (dragging) {
@@ -245,7 +276,18 @@ class FloatingOverlayManager(
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     longPressRunnable?.let { mainHandler.removeCallbacks(it) }
                     if (!dragging && !longPressTriggered) {
-                        coordinator.toggleDictation(commandMode = false)
+                        val now = SystemClock.uptimeMillis()
+                        while (rapidTapTimestamps.isNotEmpty() && now - rapidTapTimestamps.first() > 650L) {
+                            rapidTapTimestamps.removeFirst()
+                        }
+                        rapidTapTimestamps.addLast(now)
+
+                        if (latestSettings.pillTripleTapQuickLock && rapidTapTimestamps.size >= 3) {
+                            rapidTapTimestamps.clear()
+                            coordinator.quickLockVault()
+                        } else {
+                            coordinator.toggleDictation(commandMode = false)
+                        }
                     } else if (dragging) {
                         val totalDx = event.rawX - touchX
                         if (coordinator.sessionState.value is FlowSessionState.Recording && totalDx < -dp(90f)) {
@@ -267,7 +309,8 @@ class FloatingOverlayManager(
     fun render(
         session: FlowSessionState,
         telemetry: AudioCaptureEngine.LiveAudioTelemetry,
-        settings: FlowSettings
+        settings: FlowSettings,
+        livePreview: String = ""
     ) {
         latestSettings = settings
         val pill = pillCanvas ?: return
@@ -314,6 +357,22 @@ class FloatingOverlayManager(
         }
 
         pill.updateState(session, telemetry, settings)
+
+        // Live incremental VAD partial caption beneath Floating Pill
+        val previewView = livePreviewLabel
+        if (previewView != null) {
+            if (session is FlowSessionState.Recording && livePreview.isNotBlank()) {
+                val tailPreview = if (livePreview.length > 96) "…" + livePreview.takeLast(94) else livePreview
+                if (previewView.text?.toString() != tailPreview) {
+                    previewView.text = tailPreview
+                }
+                if (previewView.visibility != View.VISIBLE) {
+                    previewView.visibility = View.VISIBLE
+                }
+            } else if (previewView.visibility != View.GONE) {
+                previewView.visibility = View.GONE
+            }
+        }
 
         when (session) {
             is FlowSessionState.Completed -> {
@@ -363,6 +422,7 @@ class FloatingOverlayManager(
         runCatching { rootContainer?.let { windowManager.removeView(it) } }
         rootContainer = null
         pillCanvas = null
+        livePreviewLabel = null
         actionBar = null
         isShowing = false
     }
