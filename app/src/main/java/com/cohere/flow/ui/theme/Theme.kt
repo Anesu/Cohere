@@ -1,9 +1,15 @@
 package com.cohere.flow.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -11,43 +17,143 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+enum class AppThemeMode(val id: String, val label: String) {
+    SYSTEM("system", "System"),
+    DARK("dark", "Dzimba"),
+    LIGHT("light", "Mabwe");
+
+    companion object {
+        fun fromId(id: String): AppThemeMode = entries.firstOrNull { it.id == id } ?: SYSTEM
+    }
+}
+
+@Immutable
+data class FlowPalette(
+    val isDark: Boolean,
+    val bgObsidian: Color,
+    val surfaceCard: Color,
+    val surfaceElevated: Color,
+    val surfacePlinth: Color,
+    val borderSubtle: Color,
+    val borderGold: Color,
+    val soapstoneGold: Color,
+    val sunlitOchre: Color,
+    val agedBronze: Color,
+    val terracottaPulse: Color,
+    val terracottaDeep: Color,
+    val malachiteReady: Color,
+    val malachiteDeep: Color,
+    val zambeziMist: Color,
+    val mbiraViolet: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val textMuted: Color,
+    val onAccent: Color,
+    val masonryBase: Color,
+    val masonrySeam: Color,
+    val masonryHighlight: Color,
+    val masonryBlockLight: Color,
+    val masonryBlockDark: Color
+)
+
 /**
  * Concept A — Dzimba Monolith (Great Zimbabwe Nocturnal Granite & Carved Soapstone Gold).
  */
+val DarkDzimbaPalette = FlowPalette(
+    isDark = true,
+    bgObsidian = Color(0xFF0E0D0B),
+    surfaceCard = Color(0xFF1A1814),
+    surfaceElevated = Color(0xFF23201A),
+    surfacePlinth = Color(0xFF2E2820),
+    borderSubtle = Color(0xFF3A3227),
+    borderGold = Color(0xFF7B6032),
+    soapstoneGold = Color(0xFFDDA853),
+    sunlitOchre = Color(0xFFF0D194),
+    agedBronze = Color(0xFF8C6226),
+    terracottaPulse = Color(0xFFD45B38),
+    terracottaDeep = Color(0xFF5A2112),
+    malachiteReady = Color(0xFF6D9B78),
+    malachiteDeep = Color(0xFF1F3826),
+    zambeziMist = Color(0xFF7CA7B8),
+    mbiraViolet = Color(0xFFB38CD9),
+    textPrimary = Color(0xFFF3EDE2),
+    textSecondary = Color(0xFFA69B8A),
+    textMuted = Color(0xFF6F6659),
+    onAccent = Color(0xFF1D1405),
+    masonryBase = Color(0xFF191713),
+    masonrySeam = Color(0xFF0A0907),
+    masonryHighlight = Color(0x09F3EDE2),
+    masonryBlockLight = Color(0x08FFFFFF),
+    masonryBlockDark = Color(0x0A000000)
+)
+
+/**
+ * Concept B — Mabwe Daylight (Sunlit Great Zimbabwe Limestone Parchment & Burnished Ochre).
+ */
+val LightMabwePalette = FlowPalette(
+    isDark = false,
+    bgObsidian = Color(0xFFF5F0E6),
+    surfaceCard = Color(0xFFEDE4D4),
+    surfaceElevated = Color(0xFFE3D7C2),
+    surfacePlinth = Color(0xFFD7C5A8),
+    borderSubtle = Color(0xFFCFC0A8),
+    borderGold = Color(0xFFA6731E),
+    soapstoneGold = Color(0xFFA86F16),
+    sunlitOchre = Color(0xFF86540C),
+    agedBronze = Color(0xFF69420B),
+    terracottaPulse = Color(0xFFC24624),
+    terracottaDeep = Color(0xFFF6DDD3),
+    malachiteReady = Color(0xFF2E6F44),
+    malachiteDeep = Color(0xFFD5E9DB),
+    zambeziMist = Color(0xFF296B84),
+    mbiraViolet = Color(0xFF6C429A),
+    textPrimary = Color(0xFF1E1A14),
+    textSecondary = Color(0xFF584E42),
+    textMuted = Color(0xFF827666),
+    onAccent = Color(0xFFFAF6EE),
+    masonryBase = Color(0xFFEFE6D6),
+    masonrySeam = Color(0xFFCFC0A8),
+    masonryHighlight = Color(0x88FFFFFF),
+    masonryBlockLight = Color(0x38FFFFFF),
+    masonryBlockDark = Color(0x0D4B3A24)
+)
+
+val LocalFlowPalette = staticCompositionLocalOf { DarkDzimbaPalette }
+
+/**
+ * Dynamic theme-aware Great Zimbabwe palette accessor.
+ * Automatically resolves to Dzimba Monolith (Dark) or Mabwe Daylight (Light).
+ */
 object FlowColors {
-    // Dressed Granite & Basalt Stone Surfaces
-    val BgObsidian = Color(0xFF0E0D0B)          // Nocturnal basalt night sky
-    val SurfaceCard = Color(0xFF1A1814)         // Dressed dry-stone granite block
-    val SurfaceElevated = Color(0xFF23201A)     // Carved stone button / pill
-    val SurfacePlinth = Color(0xFF2E2820)       // Burnished active stone surface
-    val BorderSubtle = Color(0xFF3A3227)        // Mortarless granite seam
-    val BorderGold = Color(0xFF7B6032)          // Aged soapstone gold rim
+    val isDark: Boolean @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.isDark
+    val BgObsidian: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.bgObsidian
+    val SurfaceCard: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.surfaceCard
+    val SurfaceElevated: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.surfaceElevated
+    val SurfacePlinth: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.surfacePlinth
+    val BorderSubtle: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.borderSubtle
+    val BorderGold: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.borderGold
 
-    // Carved Soapstone Gold & Highveld Ochre
-    val SoapstoneGold = Color(0xFFDDA853)       // Signature Dzimba soapstone gold
-    val SunlitOchre = Color(0xFFF0D194)         // Polished specular gold highlight
-    val AgedBronze = Color(0xFF8C6226)          // Recessed carved bronze shadow
+    val SoapstoneGold: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.soapstoneGold
+    val SunlitOchre: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.sunlitOchre
+    val AgedBronze: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.agedBronze
 
-    // Earth & Mineral Signals
-    val TerracottaPulse = Color(0xFFD45B38)     // Warm terracotta recording halo
-    val TerracottaDeep = Color(0xFF5A2112)      // Deep earth container
-    val MalachiteReady = Color(0xFF6D9B78)      // Highveld granite-moss active dot
-    val MalachiteDeep = Color(0xFF1F3826)       // Deep moss badge fill
-    val ZambeziMist = Color(0xFF7CA7B8)         // Whisper mode mist accent
-    val MbiraViolet = Color(0xFFB38CD9)         // Command mode accent
+    val TerracottaPulse: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.terracottaPulse
+    val TerracottaDeep: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.terracottaDeep
+    val MalachiteReady: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.malachiteReady
+    val MalachiteDeep: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.malachiteDeep
+    val ZambeziMist: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.zambeziMist
+    val MbiraViolet: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.mbiraViolet
 
-    // Carved Ivory & Weathered Stone Ink
-    val TextPrimary = Color(0xFFF3EDE2)         // Warm soapstone ivory
-    val TextSecondary = Color(0xFFA69B8A)       // Weathered stone ink
-    val TextMuted = Color(0xFF6F6659)           // Recessed stone caption
+    val TextPrimary: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.textPrimary
+    val TextSecondary: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.textSecondary
+    val TextMuted: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.textMuted
+    val OnAccent: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.onAccent
 
-    // Aliases
-    val EmeraldPrimary = SoapstoneGold
-    val EmeraldDeep = AgedBronze
-    val VioletCommand = MbiraViolet
-    val SkyWhisper = ZambeziMist
-    val AmberSpeed = SunlitOchre
-    val RoseRecording = TerracottaPulse
+    val MasonryBase: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.masonryBase
+    val MasonrySeam: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.masonrySeam
+    val MasonryHighlight: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.masonryHighlight
+    val MasonryBlockLight: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.masonryBlockLight
+    val MasonryBlockDark: Color @Composable @ReadOnlyComposable get() = LocalFlowPalette.current.masonryBlockDark
 }
 
 object GoldenSpace {
@@ -126,33 +232,68 @@ private val MonolithTypography = Typography(
     )
 )
 
-private val MonolithColorScheme = darkColorScheme(
-    primary = FlowColors.SoapstoneGold,
-    onPrimary = Color(0xFF1D1405),
-    primaryContainer = FlowColors.AgedBronze,
-    onPrimaryContainer = FlowColors.TextPrimary,
-    secondary = FlowColors.MalachiteReady,
-    onSecondary = Color(0xFF0A1D10),
-    secondaryContainer = FlowColors.MalachiteDeep,
-    onSecondaryContainer = FlowColors.TextPrimary,
-    tertiary = FlowColors.MbiraViolet,
-    onTertiary = Color(0xFF1D102D),
-    background = FlowColors.BgObsidian,
-    onBackground = FlowColors.TextPrimary,
-    surface = FlowColors.SurfaceCard,
-    onSurface = FlowColors.TextPrimary,
-    surfaceVariant = FlowColors.SurfaceElevated,
-    onSurfaceVariant = FlowColors.TextSecondary,
-    outline = FlowColors.BorderSubtle,
-    error = FlowColors.TerracottaPulse,
-    onError = Color(0xFF2B0B04)
-)
+private fun buildColorScheme(p: FlowPalette) = if (p.isDark) {
+    darkColorScheme(
+        primary = p.soapstoneGold,
+        onPrimary = p.onAccent,
+        primaryContainer = p.agedBronze,
+        onPrimaryContainer = p.textPrimary,
+        secondary = p.malachiteReady,
+        onSecondary = Color(0xFF0A1D10),
+        secondaryContainer = p.malachiteDeep,
+        onSecondaryContainer = p.textPrimary,
+        tertiary = p.mbiraViolet,
+        onTertiary = Color(0xFF1D102D),
+        background = p.bgObsidian,
+        onBackground = p.textPrimary,
+        surface = p.surfaceCard,
+        onSurface = p.textPrimary,
+        surfaceVariant = p.surfaceElevated,
+        onSurfaceVariant = p.textSecondary,
+        outline = p.borderSubtle,
+        error = p.terracottaPulse,
+        onError = Color(0xFF2B0B04)
+    )
+} else {
+    lightColorScheme(
+        primary = p.soapstoneGold,
+        onPrimary = p.onAccent,
+        primaryContainer = p.surfacePlinth,
+        onPrimaryContainer = p.textPrimary,
+        secondary = p.malachiteReady,
+        onSecondary = Color(0xFFF6FBF7),
+        secondaryContainer = p.malachiteDeep,
+        onSecondaryContainer = p.textPrimary,
+        tertiary = p.mbiraViolet,
+        onTertiary = Color(0xFFFAF6FF),
+        background = p.bgObsidian,
+        onBackground = p.textPrimary,
+        surface = p.surfaceCard,
+        onSurface = p.textPrimary,
+        surfaceVariant = p.surfaceElevated,
+        onSurfaceVariant = p.textSecondary,
+        outline = p.borderSubtle,
+        error = p.terracottaPulse,
+        onError = Color(0xFFFFF8F6)
+    )
+}
 
 @Composable
-fun CohereFlowTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = MonolithColorScheme,
-        typography = MonolithTypography,
-        content = content
-    )
+fun CohereFlowTheme(
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    content: @Composable () -> Unit
+) {
+    val useDark = when (themeMode) {
+        AppThemeMode.DARK -> true
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+    }
+    val palette = if (useDark) DarkDzimbaPalette else LightMabwePalette
+    CompositionLocalProvider(LocalFlowPalette provides palette) {
+        MaterialTheme(
+            colorScheme = buildColorScheme(palette),
+            typography = MonolithTypography,
+            content = content
+        )
+    }
 }

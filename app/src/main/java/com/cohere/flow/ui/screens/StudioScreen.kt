@@ -27,10 +27,10 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Hearing
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -116,6 +116,7 @@ fun StudioScreen(
     val isRecording = session is FlowSessionState.Recording
     val isTranscribing = session is FlowSessionState.Transcribing
     val isCommand = (session as? FlowSessionState.Recording)?.isCommandMode == true
+    val isDiscreetActive = (session as? FlowSessionState.Recording)?.isDiscreetMode == true || settings.discreetBackgroundMode
     val modelInstalled = settings.selectedModel in installedModels
     val isModelWarm = engineState is CohereOnnxEngine.EngineState.Ready
     val avgWpm = if (totalAudioMs > 2000L) ((totalWords * 60_000L) / totalAudioMs).toInt().coerceIn(40, 260) else 158
@@ -128,7 +129,7 @@ fun StudioScreen(
             .padding(horizontal = GoldenSpace.lg, vertical = GoldenSpace.md),
         verticalArrangement = Arrangement.spacedBy(GoldenSpace.md)
     ) {
-        // Concept A Top Bar: Hungwe Crest + Gold Serif "Cohere" + Glowing "2B · Warm" Pill + Lock + Overflow
+        // Concept A/B Top Bar: Hungwe Crest + Gold Serif "Cohere" + Language + Model Pill + Lock + Overflow
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -148,6 +149,32 @@ fun StudioScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                // Compact Language Chip
+                Box {
+                    Text(
+                        text = settings.language.code?.uppercase() ?: "AUTO",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (settings.language != CohereLanguage.AUTO) FlowColors.SoapstoneGold else FlowColors.TextSecondary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(FlowColors.SurfaceElevated)
+                            .border(1.dp, FlowColors.BorderSubtle, RoundedCornerShape(16.dp))
+                            .clickable { showLangMenu = true }
+                            .padding(horizontal = 9.dp, vertical = 6.dp)
+                    )
+                    DropdownMenu(expanded = showLangMenu, onDismissRequest = { showLangMenu = false }) {
+                        CohereLanguage.entries.forEach { lang ->
+                            DropdownMenuItem(
+                                text = { Text(lang.displayName) },
+                                onClick = {
+                                    viewModel.updateSettings { it.copy(language = lang) }
+                                    showLangMenu = false
+                                }
+                            )
+                        }
+                    }
+                }
+
                 val dotColor = when {
                     !modelInstalled -> FlowColors.TerracottaPulse
                     isModelWarm -> FlowColors.MalachiteReady
@@ -164,7 +191,7 @@ fun StudioScreen(
                         .background(FlowColors.SurfaceElevated)
                         .border(1.dp, FlowColors.BorderSubtle, RoundedCornerShape(20.dp))
                         .clickable { onNavigateToModels() }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -173,7 +200,7 @@ fun StudioScreen(
                             .clip(CircleShape)
                             .background(dotColor)
                     )
-                    Spacer(Modifier.width(7.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         text = modelLabel,
                         style = MaterialTheme.typography.labelMedium,
@@ -184,20 +211,20 @@ fun StudioScreen(
                 if (settings.biometricLockEnabled) {
                     IconButton(
                         onClick = { viewModel.lockVaultNow() },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(30.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Lock,
                             contentDescription = "Lock Vault",
                             tint = FlowColors.SoapstoneGold,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                 }
 
                 IconButton(
                     onClick = onNavigateToIntegrations,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(30.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.MoreHoriz,
@@ -208,7 +235,7 @@ fun StudioScreen(
             }
         }
 
-        // Concept A Hero — Dry-Stone Granite Masonry Sanctuary Card crowned by Double-Chevron Frieze
+        // Concept A/B Hero — Dry-Stone Masonry Sanctuary Card crowned by Double-Chevron Frieze
         val cardShape = RoundedCornerShape(22.dp)
         Column(
             modifier = Modifier
@@ -220,6 +247,7 @@ fun StudioScreen(
                     color = when {
                         isRecording -> FlowColors.SoapstoneGold.copy(alpha = 0.72f)
                         settings.incognitoMode -> FlowColors.MbiraViolet.copy(alpha = 0.65f)
+                        isDiscreetActive -> FlowColors.ZambeziMist.copy(alpha = 0.65f)
                         else -> FlowColors.BorderSubtle
                     },
                     shape = cardShape
@@ -232,35 +260,47 @@ fun StudioScreen(
                 height = 18.dp
             )
 
-            AnimatedVisibility(visible = settings.incognitoMode) {
+            AnimatedVisibility(visible = settings.incognitoMode || isDiscreetActive) {
                 Row(
-                    modifier = Modifier
-                        .padding(top = 8.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(FlowColors.MbiraViolet.copy(alpha = 0.18f))
-                        .border(1.dp, FlowColors.MbiraViolet.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
-                        .clickable { viewModel.updateSettings { it.copy(incognitoMode = false) } }
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.VisibilityOff,
-                        contentDescription = null,
-                        tint = FlowColors.MbiraViolet,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = "INCOGNITO · ZERO RETENTION",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = FlowColors.MbiraViolet
-                    )
+                    if (settings.incognitoMode) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(FlowColors.MbiraViolet.copy(alpha = 0.16f))
+                                .border(1.dp, FlowColors.MbiraViolet.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                                .clickable { viewModel.updateSettings { it.copy(incognitoMode = false) } }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.VisibilityOff, null, tint = FlowColors.MbiraViolet, modifier = Modifier.size(12.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("INCOGNITO", style = MaterialTheme.typography.labelSmall, color = FlowColors.MbiraViolet)
+                        }
+                    }
+                    if (isDiscreetActive) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(FlowColors.ZambeziMist.copy(alpha = 0.16f))
+                                .border(1.dp, FlowColors.ZambeziMist.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                                .clickable { viewModel.updateSettings { it.copy(discreetBackgroundMode = false) } }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Hearing, null, tint = FlowColors.ZambeziMist, modifier = Modifier.size(12.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("AMBIENT · DISCREET", style = MaterialTheme.typography.labelSmall, color = FlowColors.ZambeziMist)
+                        }
+                    }
                 }
             }
 
             Spacer(Modifier.height(14.dp))
 
-            // 4 Concentric Conical Tower Rings + Glowing Terracotta Halo + Sculpted 3D Soapstone-Gold Medallion
+            // 4 Concentric Conical Tower Rings + Glowing Halo + Sculpted 3D Soapstone-Gold Medallion
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -268,29 +308,32 @@ fun StudioScreen(
                 contentAlignment = Alignment.Center
             ) {
                 val pulseBoost = if (isRecording) (telemetry.rms * 20f).coerceIn(0f, 16f) else 0f
-                val haloColor = if (isCommand || settings.incognitoMode) FlowColors.MbiraViolet else FlowColors.TerracottaPulse
+                val haloColor = when {
+                    isCommand || settings.incognitoMode -> FlowColors.MbiraViolet
+                    isDiscreetActive -> FlowColors.ZambeziMist
+                    else -> FlowColors.TerracottaPulse
+                }
+                val goldColor = FlowColors.SoapstoneGold
 
                 Canvas(modifier = Modifier.size(198.dp)) {
                     val c = center
                     val baseR = 52.dp.toPx()
 
-                    // 4 Concentric fading golden Conical Tower rings
                     val ringRadii = listOf(baseR + 14f, baseR + 28f, baseR + 42f, baseR + 56f)
                     val ringAlphas = listOf(0.55f, 0.34f, 0.20f, 0.10f)
                     ringRadii.forEachIndexed { idx, r ->
                         drawCircle(
-                            color = FlowColors.SoapstoneGold.copy(alpha = ringAlphas[idx]),
+                            color = goldColor.copy(alpha = ringAlphas[idx]),
                             radius = r + pulseBoost * (0.4f + idx * 0.25f),
                             center = c,
                             style = Stroke(width = if (idx == 0) 2.2f else 1.4f)
                         )
                     }
 
-                    // Terracotta / Violet glowing inner pulse ring around gold orb
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                haloColor.copy(alpha = if (isRecording) 0.62f else 0.30f),
+                                haloColor.copy(alpha = if (isRecording) 0.58f else 0.26f),
                                 haloColor.copy(alpha = 0f)
                             ),
                             center = c,
@@ -300,7 +343,7 @@ fun StudioScreen(
                         center = c
                     )
                     drawCircle(
-                        color = haloColor.copy(alpha = if (isRecording) 0.92f else 0.45f),
+                        color = haloColor.copy(alpha = if (isRecording) 0.90f else 0.42f),
                         radius = baseR + 6.dp.toPx(),
                         center = c,
                         style = Stroke(width = 2.6f)
@@ -320,7 +363,6 @@ fun StudioScreen(
                         onClick = { viewModel.toggleDictation(commandMode = true) }
                     )
 
-                    // Sculpted 3D Burnished Soapstone-Gold Dictation Medallion
                     Box(
                         modifier = Modifier
                             .size(GoldenSpace.orbPrimary)
@@ -328,17 +370,16 @@ fun StudioScreen(
                             .background(
                                 Brush.radialGradient(
                                     colors = listOf(
-                                        FlowColors.SunlitOchre,
-                                        FlowColors.SoapstoneGold,
+                                        Color(0xFFF0D194),
+                                        Color(0xFFDDA853),
                                         Color(0xFF9F712A)
                                     )
                                 )
                             )
-                            .border(2.dp, FlowColors.SunlitOchre.copy(alpha = 0.85f), CircleShape)
+                            .border(2.dp, Color(0xFFF0D194).copy(alpha = 0.85f), CircleShape)
                             .clickable { viewModel.toggleDictation(commandMode = false) },
                         contentAlignment = Alignment.Center
                     ) {
-                        // Subtle inner carved medallion bevel
                         Box(
                             modifier = Modifier
                                 .size(GoldenSpace.orbPrimary - 12.dp)
@@ -376,7 +417,11 @@ fun StudioScreen(
             // Multi-Cluster Symmetrical Golden Mbira Waveform
             MbiraWaveform(
                 bars = telemetry.bars,
-                accentColor = if (isCommand || settings.incognitoMode) FlowColors.MbiraViolet else FlowColors.SoapstoneGold,
+                accentColor = when {
+                    isCommand || settings.incognitoMode -> FlowColors.MbiraViolet
+                    isDiscreetActive -> FlowColors.ZambeziMist
+                    else -> FlowColors.SoapstoneGold
+                },
                 isActive = isRecording || isTranscribing,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -393,7 +438,7 @@ fun StudioScreen(
                     modifier = Modifier
                         .padding(horizontal = 20.dp, vertical = 8.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(FlowColors.BgObsidian.copy(alpha = 0.72f))
+                        .background(FlowColors.BgObsidian.copy(alpha = 0.78f))
                         .border(1.dp, FlowColors.BorderGold.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 )
@@ -401,16 +446,22 @@ fun StudioScreen(
 
             Spacer(Modifier.height(14.dp))
 
-            // Minimal Status Captions (matching Concept A's "TAP TO DICTATE / Listening... 00:14")
             val primaryCaption = when (session) {
-                is FlowSessionState.Recording -> if (isCommand) "COMMAND MODE" else "LISTENING"
+                is FlowSessionState.Recording -> when {
+                    isCommand -> "COMMAND MODE"
+                    isDiscreetActive -> "AMBIENT CAPTURE"
+                    else -> "LISTENING"
+                }
                 is FlowSessionState.Transcribing -> "TRANSCRIBING"
-                else -> "TAP TO DICTATE"
+                else -> if (settings.discreetBackgroundMode) "TAP FOR AMBIENT NOTES" else "TAP TO DICTATE"
             }
             val secondaryCaption = when (val s = session) {
                 is FlowSessionState.Recording -> {
                     val sec = telemetry.elapsedMs / 1000
-                    "${"%02d".format(sec / 60)}:${"%02d".format(sec % 60)}"
+                    val hrs = sec / 3600
+                    val mins = (sec % 3600) / 60
+                    val rem = sec % 60
+                    if (hrs > 0) "${"%d:%02d:%02d".format(hrs, mins, rem)}" else "${"%02d:%02d".format(mins, rem)}"
                 }
                 is FlowSessionState.Transcribing -> "Cohere ${settings.selectedModel.family.paramCount}..."
                 is FlowSessionState.Completed -> "${s.deliveredToApp} · ${s.latencyMs}ms · ${"%.1f".format(s.rtfx)}×"
@@ -430,7 +481,7 @@ fun StudioScreen(
             )
         }
 
-        // Concept A — 4 Sleek Minimal Pill Controls (Clean | Whisper | Auto | Private)
+        // 4 Sleek Quick-Toggle Mini-Pills (Clean | Whisper | Private | Discreet)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
@@ -454,27 +505,6 @@ fun StudioScreen(
                 viewModel.updateSettings { it.copy(whisperMode = !it.whisperMode) }
             }
 
-            Box(modifier = Modifier.weight(1f)) {
-                MonolithMiniPill(
-                    modifier = Modifier.fillMaxWidth(),
-                    icon = Icons.Rounded.Language,
-                    label = settings.language.code?.uppercase() ?: "Auto",
-                    active = settings.language != CohereLanguage.AUTO
-                ) { showLangMenu = true }
-
-                DropdownMenu(expanded = showLangMenu, onDismissRequest = { showLangMenu = false }) {
-                    CohereLanguage.entries.forEach { lang ->
-                        DropdownMenuItem(
-                            text = { Text(lang.displayName) },
-                            onClick = {
-                                viewModel.updateSettings { it.copy(language = lang) }
-                                showLangMenu = false
-                            }
-                        )
-                    }
-                }
-            }
-
             MonolithMiniPill(
                 modifier = Modifier.weight(1f),
                 icon = Icons.Rounded.VisibilityOff,
@@ -483,9 +513,18 @@ fun StudioScreen(
             ) {
                 viewModel.updateSettings { it.copy(incognitoMode = !it.incognitoMode) }
             }
+
+            MonolithMiniPill(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Rounded.NotificationsOff,
+                label = "Discreet",
+                active = settings.discreetBackgroundMode
+            ) {
+                viewModel.updateSettings { it.copy(discreetBackgroundMode = !it.discreetBackgroundMode) }
+            }
         }
 
-        // Concept A — Unified Golden Ratio Stat Bar (1,420 WORDS | 168 WPM + Sage Pill)
+        // Unified Golden Ratio Stat Bar
         StoneCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
@@ -540,16 +579,16 @@ fun StudioScreen(
                 Text(
                     text = if (isModelWarm) "16GB Warm" else "Local",
                     style = MaterialTheme.typography.labelSmall,
-                    color = FlowColors.TextPrimary,
+                    color = FlowColors.OnAccent,
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .background(FlowColors.MalachiteReady.copy(alpha = 0.72f))
+                        .background(FlowColors.MalachiteReady)
                         .padding(horizontal = 9.dp, vertical = 4.dp)
                 )
             }
         }
 
-        // Progressive Disclosure Scratchpad (hidden until tapped or dictated into)
+        // Progressive Disclosure Scratchpad
         DisclosureSection(
             title = "Scratchpad",
             badge = if (sandboxText.isNotBlank()) "${sandboxText.split(Regex("\\s+")).count { it.isNotEmpty() }}w" else null,
@@ -600,7 +639,7 @@ fun StudioScreen(
                             TextButton(onClick = { viewModel.dismissAutoLearn() }) { Text("No") }
                             Button(
                                 onClick = { viewModel.addDictionaryRule(spoken, corrected, autoLearned = true) },
-                                colors = ButtonDefaults.buttonColors(containerColor = FlowColors.SoapstoneGold, contentColor = FlowColors.BgObsidian)
+                                colors = ButtonDefaults.buttonColors(containerColor = FlowColors.SoapstoneGold, contentColor = FlowColors.OnAccent)
                             ) { Text("Learn") }
                         }
                     }

@@ -63,13 +63,17 @@ import kotlin.math.max
 import kotlin.math.sin
 
 /**
- * Procedural dry-stone granite masonry texture (Dzimba dzaMabwe ashlar courses)
- * drawn behind the Monolith Sanctuary card and bottom sheets — authentic, tactile, zero bitmap bloat.
+ * Theme-aware procedural Great Zimbabwe ashlar masonry texture:
+ * - Dark mode (Dzimba): nocturnal basalt granite courses
+ * - Light mode (Mabwe): sunlit warm limestone courses
  */
+@Composable
 fun Modifier.graniteMasonryBackground(
-    baseColor: Color = Color(0xFF191713),
-    seamColor: Color = Color(0xFF0A0907),
-    highlightColor: Color = Color(0x09F3EDE2)
+    baseColor: Color = FlowColors.MasonryBase,
+    seamColor: Color = FlowColors.MasonrySeam,
+    highlightColor: Color = FlowColors.MasonryHighlight,
+    blockLight: Color = FlowColors.MasonryBlockLight,
+    blockDark: Color = FlowColors.MasonryBlockDark
 ): Modifier = this.drawBehind {
     drawRect(color = baseColor)
     val rowH = 38.dp.toPx()
@@ -78,14 +82,13 @@ fun Modifier.graniteMasonryBackground(
     var y = 0f
     while (y < size.height) {
         val rowOffset = if (rowIdx % 2 == 0) 0f else blockW * 0.48f
-        // Subtle per-block tonal shift for genuine dry-stone relief
         var colIdx = 0
         var x = -rowOffset
         while (x < size.width) {
             val hash = ((rowIdx * 31 + colIdx * 17) and 7)
             val blockTint = when (hash) {
-                0, 4 -> Color(0x08FFFFFF)
-                2, 5 -> Color(0x0A000000)
+                0, 4 -> blockLight
+                2, 5 -> blockDark
                 else -> Color.Transparent
             }
             if (blockTint != Color.Transparent) {
@@ -95,7 +98,6 @@ fun Modifier.graniteMasonryBackground(
                     size = Size(blockW, rowH)
                 )
             }
-            // Vertical mortarless seam
             if (x > 0f) {
                 drawLine(
                     color = seamColor.copy(alpha = 0.72f),
@@ -107,7 +109,6 @@ fun Modifier.graniteMasonryBackground(
             x += blockW
             colIdx++
         }
-        // Horizontal course seam + faint sunlit stone top bevel
         if (y > 0f) {
             drawLine(
                 color = seamColor.copy(alpha = 0.85f),
@@ -180,6 +181,8 @@ fun ZimbabweBirdCrest(
     modifier: Modifier = Modifier,
     tint: Color = FlowColors.SoapstoneGold
 ) {
+    val sunlit = FlowColors.SunlitOchre
+    val bronze = FlowColors.AgedBronze
     Canvas(modifier = modifier.size(32.dp)) {
         val w = size.width
         val h = size.height
@@ -199,7 +202,7 @@ fun ZimbabweBirdCrest(
         }
         drawPath(
             wings,
-            brush = Brush.verticalGradient(listOf(FlowColors.SunlitOchre, tint, FlowColors.AgedBronze))
+            brush = Brush.verticalGradient(listOf(sunlit, tint, bronze))
         )
 
         // Carved stone plinth with micro-chevron engraving
@@ -217,7 +220,7 @@ fun ZimbabweBirdCrest(
             lineTo(w * 0.60f, h * 0.74f)
             lineTo(w * 0.69f, h * 0.83f)
         }
-        drawPath(chev, color = FlowColors.SunlitOchre, style = Stroke(width = 1.5f, cap = StrokeCap.Round))
+        drawPath(chev, color = sunlit, style = Stroke(width = 1.5f, cap = StrokeCap.Round))
     }
 }
 
@@ -231,9 +234,11 @@ fun MbiraWaveform(
     isActive: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val brush = remember(accentColor) {
+    val sunlit = FlowColors.SunlitOchre
+    val bronze = FlowColors.AgedBronze
+    val brush = remember(accentColor, sunlit, bronze) {
         Brush.verticalGradient(
-            listOf(FlowColors.SunlitOchre, accentColor, FlowColors.AgedBronze)
+            listOf(sunlit, accentColor, bronze)
         )
     }
     Canvas(modifier = modifier) {
@@ -477,7 +482,7 @@ fun CompactToggleRow(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = FlowColors.BgObsidian,
+                    checkedThumbColor = FlowColors.OnAccent,
                     checkedTrackColor = FlowColors.SoapstoneGold,
                     uncheckedThumbColor = FlowColors.TextSecondary,
                     uncheckedTrackColor = FlowColors.SurfaceElevated
@@ -492,6 +497,140 @@ fun CompactToggleRow(
                 modifier = Modifier.padding(start = if (icon != null) 26.dp else 0.dp, bottom = GoldenSpace.xs)
             )
         }
+    }
+}
+
+/**
+ * Minimal Category Row for bottom-sheet progressive disclosure (Icon + Title + 1-line summary + badge + chevron).
+ */
+@Composable
+fun CategorySheetRow(
+    title: String,
+    subtitle: String,
+    badge: String? = null,
+    icon: ImageVector,
+    accentColor: Color = FlowColors.SoapstoneGold,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(FlowColors.SurfaceCard)
+            .border(1.dp, FlowColors.BorderSubtle, shape)
+            .clickable { onClick() }
+            .padding(horizontal = GoldenSpace.md, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(FlowColors.SurfaceElevated)
+                    .border(1.dp, accentColor.copy(alpha = 0.35f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(Modifier.width(GoldenSpace.md))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = FlowColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FlowColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (badge != null) {
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accentColor,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(FlowColors.SurfaceElevated)
+                        .padding(horizontal = GoldenSpace.sm, vertical = 3.dp)
+                )
+                Spacer(Modifier.width(GoldenSpace.xs))
+            }
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = "Open",
+                tint = FlowColors.TextMuted,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+/**
+ * 1-Tap Quick Preset Card (Standard / Fortress / Discreet) for calm top-level settings control.
+ */
+@Composable
+fun PresetMonolithCard(
+    modifier: Modifier = Modifier,
+    title: String,
+    tagline: String,
+    icon: ImageVector,
+    selected: Boolean,
+    accentColor: Color = FlowColors.SoapstoneGold,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(if (selected) FlowColors.SurfacePlinth else FlowColors.SurfaceCard)
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) accentColor.copy(alpha = 0.85f) else FlowColors.BorderSubtle,
+                shape = shape
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = title,
+            tint = if (selected) accentColor else FlowColors.TextSecondary,
+            modifier = Modifier.size(20.dp)
+        )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = if (selected) FlowColors.TextPrimary else FlowColors.TextSecondary,
+            maxLines = 1
+        )
+        Text(
+            text = tagline,
+            style = MaterialTheme.typography.labelSmall,
+            color = FlowColors.TextMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

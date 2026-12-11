@@ -33,6 +33,7 @@ import com.cohere.flow.flowengine.CommandModeEngine
 import com.cohere.flow.flowengine.FlowPostProcessor
 import com.cohere.flow.flowengine.PostProcessInput
 import com.cohere.flow.flowengine.WritingStyle
+import com.cohere.flow.integration.DiscreetTileService
 import com.cohere.flow.integration.FlowAccessibilityService
 import com.cohere.flow.integration.FlowInputMethodService
 import com.cohere.flow.integration.FlowTileService
@@ -62,7 +63,8 @@ sealed class FlowSessionState {
         val isCommandMode: Boolean,
         val isWhisperMode: Boolean,
         val targetAppLabel: String?,
-        val lockedHandsFree: Boolean = false
+        val lockedHandsFree: Boolean = false,
+        val isDiscreetMode: Boolean = false
     ) : FlowSessionState()
 
     data class Transcribing(
@@ -147,6 +149,7 @@ class FlowCoordinator(
     var studioPadCallback: ((String) -> Unit)? = null
 
     private var currentCommandMode = false
+    private var currentDiscreetMode = false
     private var currentTargetTextSnapshot = ""
     private var currentActivePkg: String? = null
     private var currentActiveAppLabel: String? = null
@@ -211,11 +214,20 @@ class FlowCoordinator(
         when (_sessionState.value) {
             is FlowSessionState.Recording -> stopDictationAndProcess()
             is FlowSessionState.Transcribing -> Unit
-            else -> startDictation(commandMode)
+            else -> startDictation(commandMode = commandMode, forceDiscreet = false)
         }
     }
 
-    fun startDictation(commandMode: Boolean = false) {
+    /** 1-tap Discreet Background Session (sermons, lectures, ambient meetings up to 3 hours). */
+    fun toggleDiscreetSession() {
+        when (_sessionState.value) {
+            is FlowSessionState.Recording -> stopDictationAndProcess()
+            is FlowSessionState.Transcribing -> Unit
+            else -> startDictation(commandMode = false, forceDiscreet = true)
+        }
+    }
+
+    fun startDictation(commandMode: Boolean = false, forceDiscreet: Boolean = false) {
         if (_sessionState.value is FlowSessionState.Recording || isBusy.get()) return
         if (!hasMicPermission()) {
             _sessionState.value = FlowSessionState.Error("Microphone permission required. Open Cohere to grant it.")
@@ -237,15 +249,17 @@ class FlowCoordinator(
                 _sessionState.value = FlowSessionState.Error(
                     "${settings.selectedModel.displayName} is not downloaded yet."
                 )
-                vibrateError(settings.hapticFeedback)
+                if (!forceDiscreet && !settings.discreetBackgroundMode) vibrateError(settings.hapticFeedback)
                 return@launch
             }
 
+            val isDiscreet = !commandMode && (forceDiscreet || settings.discreetBackgroundMode)
             currentCommandMode = commandMode
+            currentDiscreetMode = isDiscreet
 
             val a11y = FlowAccessibilityService.instance
             currentActivePkg = a11y?.currentPackageName
-            currentActiveAppLabel = a11y?.currentAppLabel
+            currentActiveAppLabel = if (isDiscreet) "Ambient Notes" else a11y?.currentAppLabel
             currentTargetTextSnapshot = if (commandMode) {
                 a11y?.getSelectedOrFocusedText().orEmpty()
                     .ifBlank { FlowInputMethodService.instance?.getSelectedOrFullText().orEmpty() }
@@ -253,13 +267,14 @@ class FlowCoordinator(
                 ""
             }
 
-            FlowEngineService.startRecordingForeground(context)
+            FlowEngineService.startRecordingForeground(context, discreet = isDiscreet)
 
             // Reset live streaming preview state before starting mic capture
             cancelStreamingWorker()
             _livePartialPreview.value = ""
 
-            val enableLiveStream = settings.liveStreamingPreview &&
+            // Discreet mode always streams incrementally on-device so 2–3 hour sessions stay <1 MB RAM!
+            val enableLiveStream = (settings.liveStreamingPreview || isDiscreet) &&
                 !commandMode &&
                 settings.inferenceProvider == InferenceProvider.ON_DEVICE
 
@@ -281,7 +296,7 @@ class FlowCoordinator(
                                     shortClipFallbackLanguage = settings.shortClipFallbackLanguage,
                                     transcriptMode = settings.transcriptMode,
                                     punctuate = settings.punctuate,
-                                    computeWordTimestamps = settings.computeWordTimestamps
+                                    computeWordTimestamps = settings.computeWordTimestamps && !isDiscreet
                                 )
                                 res.getOrNull()?.let { tr ->
                                     if (tr.text.isNotBlank()) {
@@ -329,28 +344,34 @@ class FlowCoordinator(
 
             val started = audioCapture.startRecording(
                 whisperMode = settings.whisperMode,
-                vadAutoStopSec = settings.vadAutoStopSec,
+                // In Discreet sermon/lecture mode, disable silence auto-stop so speaker pauses never cut off capture!
+                vadAutoStopSec = if (isDiscreet) 0f else settings.vadAutoStopSec,
                 onAutoSilenceStop = {
                     scope.launch { stopDictationAndProcess() }
                 },
-                onVadPauseSegmentReady = vadSegmentCallback
+                onVadPauseSegmentReady = vadSegmentCallback,
+                evictCommittedChunks = isDiscreet && enableLiveStream
             )
             if (!started) {
                 cancelStreamingWorker()
                 _sessionState.value = FlowSessionState.Error("Could not acquire microphone.")
-                vibrateError(settings.hapticFeedback)
+                if (!isDiscreet) vibrateError(settings.hapticFeedback)
                 return@launch
             }
 
-            vibrateStart(settings.hapticFeedback)
-            playCue(settings.soundCues, start = true)
+            if (!isDiscreet) {
+                vibrateStart(settings.hapticFeedback)
+                playCue(settings.soundCues, start = true)
+            }
 
             _sessionState.value = FlowSessionState.Recording(
                 isCommandMode = commandMode,
                 isWhisperMode = settings.whisperMode,
-                targetAppLabel = currentActiveAppLabel
+                targetAppLabel = currentActiveAppLabel,
+                isDiscreetMode = isDiscreet
             )
             FlowTileService.requestTileRefresh(context)
+            DiscreetTileService.requestTileRefresh(context)
 
             if (settings.inferenceProvider == InferenceProvider.ON_DEVICE && !onnxEngine.isLoaded) {
                 launch(Dispatchers.IO) {
@@ -378,9 +399,11 @@ class FlowCoordinator(
     fun cancelDictation() {
         audioCapture.cancelRecording()
         cancelStreamingWorker()
+        currentDiscreetMode = false
         _sessionState.value = FlowSessionState.Idle
         FlowEngineService.downgradeToIdleForeground(context)
         FlowTileService.requestTileRefresh(context)
+        DiscreetTileService.requestTileRefresh(context)
     }
 
     /**
@@ -402,6 +425,7 @@ class FlowCoordinator(
             if (settings.hapticFeedback) vibrateQuickLock()
             FlowTileService.requestTileRefresh(context)
             PanicLockTileService.requestTileRefresh(context)
+            DiscreetTileService.requestTileRefresh(context)
         }
     }
 
@@ -411,13 +435,19 @@ class FlowCoordinator(
 
         scope.launch {
             var transientRemoteWav: File? = null
+            val wasDiscreet = currentDiscreetMode
             try {
                 val settings = preferences.current()
                 val pcm = audioCapture.stopRecording(whisperMode = settings.whisperMode)
-                vibrateStop(settings.hapticFeedback)
-                playCue(settings.soundCues, start = false)
+                val totalSamples = audioCapture.lastStopTotalSamples.coerceAtLeast(pcm.size)
+                val evictedOffset = audioCapture.lastStopEvictedOffset
 
-                if (pcm.size < 2400) {
+                if (!wasDiscreet) {
+                    vibrateStop(settings.hapticFeedback)
+                    playCue(settings.soundCues, start = false)
+                }
+
+                if (totalSamples < 2400) {
                     cancelStreamingWorker()
                     _sessionState.value = FlowSessionState.Idle
                     return@launch
@@ -425,14 +455,16 @@ class FlowCoordinator(
 
                 _sessionState.value = FlowSessionState.Transcribing(
                     isCommandMode = currentCommandMode,
-                    statusText = if (currentCommandMode) "Understanding voice command..." else "Finishing transcript..."
+                    statusText = if (currentCommandMode) "Understanding voice command..."
+                    else if (wasDiscreet) "Saving ambient notes..."
+                    else "Finishing transcript..."
                 )
 
-                val audioDurationMs = (pcm.size * 1000L) / AudioCaptureEngine.SAMPLE_RATE
+                val audioDurationMs = (totalSamples.toLong() * 1000L) / AudioCaptureEngine.SAMPLE_RATE
 
-                // Save AES-256-GCM encrypted `.wav.enc` ONLY when retention is enabled and NOT in Incognito Mode
+                // Save AES-256-GCM encrypted `.wav.enc` ONLY when full PCM was retained (short clips) and NOT Incognito
                 val encryptedAudioFile: File? = withContext(Dispatchers.IO) {
-                    if (!settings.incognitoMode && settings.saveAudioRecordings) {
+                    if (!settings.incognitoMode && settings.saveAudioRecordings && evictedOffset == 0 && pcm.isNotEmpty()) {
                         val wavBytes = audioCapture.encodeWavBytes(pcm)
                         val encFile = File(recordingsVaultDir(), "rec_${System.currentTimeMillis()}.wav.enc")
                         vaultCrypto.encryptToFile(wavBytes, encFile)
@@ -461,11 +493,12 @@ class FlowCoordinator(
                         if (loadRes.isFailure) {
                             Result.failure(loadRes.exceptionOrNull()!!)
                         } else if (priorChunks.isNotEmpty() && !currentCommandMode) {
-                            // Fast incremental stitch: transcribe ONLY the trailing un-processed tail!
-                            val coveredSamples = priorChunks.maxOf { it.endSample }.coerceIn(0, pcm.size)
-                            val tailLen = pcm.size - coveredSamples
+                            // Fast incremental stitch: works for both normal clips AND 2–3 hour evicted discreet sessions!
+                            val coveredSamples = priorChunks.maxOf { it.endSample }.coerceIn(evictedOffset, totalSamples)
+                            val tailStartInPcm = (coveredSamples - evictedOffset).coerceIn(0, pcm.size)
+                            val tailLen = pcm.size - tailStartInPcm
                             val tailResult: TranscriptionResult? = if (tailLen >= 4800) {
-                                val tailPcm = pcm.copyOfRange(coveredSamples, pcm.size)
+                                val tailPcm = pcm.copyOfRange(tailStartInPcm, pcm.size)
                                 val tailHasEnergy = computeRms(tailPcm) > 0.004f
                                 val res = if (tailHasEnergy) {
                                     onnxEngine.transcribe(
@@ -474,7 +507,7 @@ class FlowCoordinator(
                                         shortClipFallbackLanguage = settings.shortClipFallbackLanguage,
                                         transcriptMode = settings.transcriptMode,
                                         punctuate = settings.punctuate,
-                                        computeWordTimestamps = settings.computeWordTimestamps
+                                        computeWordTimestamps = settings.computeWordTimestamps && !wasDiscreet
                                     ).getOrNull()
                                 } else null
                                 tailPcm.fill(0f)
@@ -569,7 +602,7 @@ class FlowCoordinator(
                     encryptedAudioFile?.let { vaultCrypto.secureShredFile(it) }
                     val msg = asrResult.exceptionOrNull()?.message ?: "Transcription failed"
                     _sessionState.value = FlowSessionState.Error(msg)
-                    vibrateError(settings.hapticFeedback)
+                    if (!wasDiscreet) vibrateError(settings.hapticFeedback)
                     return@launch
                 }
 
@@ -583,7 +616,7 @@ class FlowCoordinator(
                 if (currentCommandMode) {
                     handleCommandModeResult(transcription, settings, encryptedAudioFile)
                 } else {
-                    handleDictationResult(transcription, settings, encryptedAudioFile)
+                    handleDictationResult(transcription, settings, encryptedAudioFile, wasDiscreet)
                 }
 
                 if (!settings.keepModelWarmInRam && settings.inferenceProvider == InferenceProvider.ON_DEVICE) {
@@ -596,9 +629,11 @@ class FlowCoordinator(
                 // Always shred transient remote WAV & clear live preview
                 transientRemoteWav?.let { vaultCrypto.secureShredFile(it) }
                 _livePartialPreview.value = ""
+                currentDiscreetMode = false
                 isBusy.set(false)
                 FlowEngineService.downgradeToIdleForeground(context)
                 FlowTileService.requestTileRefresh(context)
+                DiscreetTileService.requestTileRefresh(context)
                 FlowWidgetProvider.updateAllWidgets(context)
             }
         }
@@ -614,7 +649,8 @@ class FlowCoordinator(
     private suspend fun handleDictationResult(
         transcription: TranscriptionResult,
         settings: FlowSettings,
-        encryptedAudioFile: File?
+        encryptedAudioFile: File?,
+        wasDiscreet: Boolean = false
     ) {
         val dictRules = cachedDictRules ?: withContext(Dispatchers.IO) { database.dictionaryDao().getAllNow().map { it.toRule() } }
         val snippets = cachedEnabledSnippets ?: withContext(Dispatchers.IO) { database.snippetDao().getEnabledNow().map { it.toSnippet() } }
@@ -643,12 +679,18 @@ class FlowCoordinator(
         }
 
         val finalText = processed.finalText
-        val deliveredTarget = deliverText(
-            text = finalText,
-            clipboardFallback = settings.fallbackToClipboardWhenNoFocus,
-            sensitiveClipboard = settings.sensitiveClipboard,
-            clipboardAutoClearSec = settings.clipboardAutoClearSec
-        )
+        val deliveredTarget = if (wasDiscreet) {
+            // In Discreet background mode (sermon/lecture), save quietly to encrypted History without disturbing other apps or clipboard
+            studioPadCallback?.invoke(finalText)
+            "Ambient Vault"
+        } else {
+            deliverText(
+                text = finalText,
+                clipboardFallback = settings.fallbackToClipboardWhenNoFocus,
+                sensitiveClipboard = settings.sensitiveClipboard,
+                clipboardAutoClearSec = settings.clipboardAutoClearSec
+            )
+        }
         val wordCount = finalText.trim().split(WHITESPACE_REGEX).count { it.isNotEmpty() }
 
         // Zero-Retention Incognito Mode: skip DB storage entirely!
@@ -663,9 +705,9 @@ class FlowCoordinator(
                     modelId = transcription.modelId,
                     languageCode = transcription.languageCode,
                     transcriptMode = transcription.transcriptMode.apiName,
-                    appliedStyle = processed.appliedStyle.id,
-                    targetAppPackage = currentActivePkg,
-                    targetAppLabel = currentActiveAppLabel,
+                    appliedStyle = if (wasDiscreet) "ambient" else processed.appliedStyle.id,
+                    targetAppPackage = if (wasDiscreet) "ambient" else currentActivePkg,
+                    targetAppLabel = if (wasDiscreet) "Ambient Notes" else currentActiveAppLabel,
                     isCommandMode = false,
                     audioFilePath = encryptedAudioFile?.absolutePath,
                     wordTimestampsJson = DictationEntryEntity.encodeTimestamps(transcription.wordTimestamps)
@@ -681,7 +723,7 @@ class FlowCoordinator(
             appliedStyle = processed.appliedStyle,
             deliveredToApp = if (settings.incognitoMode) "$deliveredTarget (Incognito)" else deliveredTarget,
             isCommandMode = false,
-            canUndo = deliveredTarget != "Clipboard"
+            canUndo = !wasDiscreet && deliveredTarget != "Clipboard"
         )
     }
 

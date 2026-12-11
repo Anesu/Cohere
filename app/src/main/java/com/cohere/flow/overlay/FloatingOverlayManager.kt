@@ -438,16 +438,29 @@ class FloatingOverlayManager(
         private var lastFormattedSec: Long = -1L
         private var cachedTimerText: String = "0:00"
         private var isWhisper: Boolean = false
+        private var isLightTheme: Boolean = false
         private var modelShortTag: String = "2B"
 
-        private val colorBgTop = Color.parseColor("#F5211E19")
-        private val colorBgBottom = Color.parseColor("#F50E0D0B")
-        private val colorGoldPrimary = Color.parseColor("#DDA853")
-        private val colorGoldBright = Color.parseColor("#EDC984")
-        private val colorGoldDeep = Color.parseColor("#8C6226")
-        private val colorGoldMid = Color.parseColor("#A67532")
-        private val colorInnerRim = Color.parseColor("#44EDC984")
-        private val colorTextPrimary = Color.parseColor("#F3EDE2")
+        // Dark (Dzimba Monolith) palette
+        private val darkBgTop = Color.parseColor("#F5211E19")
+        private val darkBgBottom = Color.parseColor("#F50E0D0B")
+        private val darkGoldPrimary = Color.parseColor("#DDA853")
+        private val darkGoldBright = Color.parseColor("#EDC984")
+        private val darkGoldDeep = Color.parseColor("#8C6226")
+        private val darkGoldMid = Color.parseColor("#A67532")
+        private val darkInnerRim = Color.parseColor("#44EDC984")
+        private val darkTextPrimary = Color.parseColor("#F3EDE2")
+
+        // Light (Mabwe Daylight) palette
+        private val lightBgTop = Color.parseColor("#F7F3EC")
+        private val lightBgBottom = Color.parseColor("#EBE0CE")
+        private val lightGoldPrimary = Color.parseColor("#A86F16")
+        private val lightGoldBright = Color.parseColor("#C28728")
+        private val lightGoldDeep = Color.parseColor("#6B440B")
+        private val lightGoldMid = Color.parseColor("#8A5810")
+        private val lightInnerRim = Color.parseColor("#44A86F16")
+        private val lightTextPrimary = Color.parseColor("#1E1A14")
+
         private val colorTerracotta = Color.parseColor("#D45B38")
         private val colorViolet = Color.parseColor("#B38CD9")
         private val colorWhisper = Color.parseColor("#7CA7B8")
@@ -459,13 +472,13 @@ class FloatingOverlayManager(
         }
         private val innerRim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            color = colorInnerRim
+            color = darkInnerRim
         }
         private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             strokeCap = Paint.Cap.ROUND
         }
         private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = colorTextPrimary
+            color = darkTextPrimary
         }
         private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val micPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -481,16 +494,28 @@ class FloatingOverlayManager(
         private var cachedRimShader: LinearGradient? = null
         private var cachedBarShader: LinearGradient? = null
 
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            super.onSizeChanged(w, h, oldw, oldh)
+        private fun rebuildShaders(w: Int, h: Int) {
             if (w <= 0 || h <= 0) return
             val wf = w.toFloat()
             val hf = h.toFloat()
-            cachedBgShader = LinearGradient(0f, 0f, 0f, hf, colorBgTop, colorBgBottom, Shader.TileMode.CLAMP)
-            cachedRimShader = LinearGradient(0f, 0f, wf, hf, colorGoldBright, colorGoldDeep, Shader.TileMode.CLAMP)
-            cachedBarShader = LinearGradient(0f, hf * 0.18f, 0f, hf * 0.82f, colorGoldBright, colorGoldMid, Shader.TileMode.CLAMP)
+            if (isLightTheme) {
+                cachedBgShader = LinearGradient(0f, 0f, 0f, hf, lightBgTop, lightBgBottom, Shader.TileMode.CLAMP)
+                cachedRimShader = LinearGradient(0f, 0f, wf, hf, lightGoldBright, lightGoldDeep, Shader.TileMode.CLAMP)
+                cachedBarShader = LinearGradient(0f, hf * 0.18f, 0f, hf * 0.82f, lightGoldBright, lightGoldMid, Shader.TileMode.CLAMP)
+                innerRim.color = lightInnerRim
+            } else {
+                cachedBgShader = LinearGradient(0f, 0f, 0f, hf, darkBgTop, darkBgBottom, Shader.TileMode.CLAMP)
+                cachedRimShader = LinearGradient(0f, 0f, wf, hf, darkGoldBright, darkGoldDeep, Shader.TileMode.CLAMP)
+                cachedBarShader = LinearGradient(0f, hf * 0.18f, 0f, hf * 0.82f, darkGoldBright, darkGoldMid, Shader.TileMode.CLAMP)
+                innerRim.color = darkInnerRim
+            }
             bgPaint.shader = cachedBgShader
             outerGoldRim.shader = cachedRimShader
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            rebuildShaders(w, h)
         }
 
         fun updateState(
@@ -510,6 +535,18 @@ class FloatingOverlayManager(
             }
             isWhisper = settings.whisperMode
             modelShortTag = settings.selectedModel.family.paramCount
+
+            val sysNight = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+            val wantLight = when (settings.themeMode) {
+                com.cohere.flow.ui.theme.AppThemeMode.LIGHT -> true
+                com.cohere.flow.ui.theme.AppThemeMode.DARK -> false
+                com.cohere.flow.ui.theme.AppThemeMode.SYSTEM -> !sysNight
+            }
+            if (wantLight != isLightTheme) {
+                isLightTheme = wantLight
+                rebuildShaders(width, height)
+            }
             invalidate()
         }
 
@@ -523,13 +560,17 @@ class FloatingOverlayManager(
             val isCommand = (session as? FlowSessionState.Recording)?.isCommandMode == true ||
                 (session as? FlowSessionState.Transcribing)?.isCommandMode == true
 
+            val goldPrimary = if (isLightTheme) lightGoldPrimary else darkGoldPrimary
+            val goldBright = if (isLightTheme) lightGoldPrimary else darkGoldBright
+            val textColor = if (isLightTheme) lightTextPrimary else darkTextPrimary
+
             val accent = when {
                 isCommand -> colorViolet
                 isWhisper -> colorWhisper
-                else -> colorGoldPrimary
+                else -> goldPrimary
             }
 
-            // Basalt stone body (reuses cached LinearGradient shader)
+            // Carved basalt / sandstone body (reuses cached LinearGradient shader)
             val rimStroke = (h * 0.048f).coerceIn(2.2f, 5f)
             rect.set(rimStroke, rimStroke, w - rimStroke, h - rimStroke)
             canvas.drawRoundRect(rect, radius, radius, bgPaint)
@@ -551,7 +592,7 @@ class FloatingOverlayManager(
                     // Timer next to dot ("0:12", formatted at 1 Hz instead of 30 Hz)
                     val timerText = cachedTimerText
                     textPaint.textSize = h * 0.30f
-                    textPaint.color = colorTextPrimary
+                    textPaint.color = textColor
                     val timerX = h * 0.76f
                     canvas.drawText(timerText, timerX, h * 0.60f, textPaint)
 
@@ -580,7 +621,7 @@ class FloatingOverlayManager(
                 }
                 is FlowSessionState.Transcribing -> {
                     textPaint.textSize = h * 0.30f
-                    textPaint.color = colorGoldBright
+                    textPaint.color = goldBright
                     val label = if (isCommand) "✦ Editing" else "Cohere $modelShortTag"
                     val tw = textPaint.measureText(label)
                     canvas.drawText(label, (w - tw) / 2f, h * 0.60f, textPaint)

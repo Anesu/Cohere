@@ -36,10 +36,12 @@ class FlowEngineService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "cohere_flow_engine"
+        private const val CHANNEL_ID_DISCREET = "cohere_ambient_session"
         private const val NOTIFICATION_ID = 2026
 
         const val ACTION_START_RESIDENT = "com.cohere.flow.service.START_RESIDENT"
         const val ACTION_RECORDING_FOREGROUND = "com.cohere.flow.service.RECORDING_FOREGROUND"
+        const val ACTION_DISCREET_RECORDING_FOREGROUND = "com.cohere.flow.service.DISCREET_RECORDING_FOREGROUND"
         const val ACTION_IDLE_FOREGROUND = "com.cohere.flow.service.IDLE_FOREGROUND"
         const val ACTION_SHOW_OVERLAY = "com.cohere.flow.service.SHOW_OVERLAY"
         const val ACTION_HIDE_OVERLAY = "com.cohere.flow.service.HIDE_OVERLAY"
@@ -61,9 +63,9 @@ class FlowEngineService : Service() {
             ContextCompat.startForegroundService(context, intent)
         }
 
-        fun startRecordingForeground(context: Context) {
+        fun startRecordingForeground(context: Context, discreet: Boolean = false) {
             val intent = Intent(context, FlowEngineService::class.java).apply {
-                action = ACTION_RECORDING_FOREGROUND
+                action = if (discreet) ACTION_DISCREET_RECORDING_FOREGROUND else ACTION_RECORDING_FOREGROUND
             }
             ContextCompat.startForegroundService(context, intent)
         }
@@ -97,11 +99,12 @@ class FlowEngineService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var overlayManager: FloatingOverlayManager
+    private var lastNotificationKey: String = ""
 
     override fun onCreate() {
         super.onCreate()
         isRunning = true
-        createNotificationChannel()
+        createNotificationChannels()
         overlayManager = FloatingOverlayManager(this, CohereFlowApp.instance.coordinator)
 
         startForegroundCompat(
@@ -117,7 +120,7 @@ class FlowEngineService : Service() {
             if (settings.keepModelWarmInRam) {
                 CohereFlowApp.instance.coordinator.warmUpActiveModel()
             }
-            if (settings.overlayEnabled && Settings.canDrawOverlays(this@FlowEngineService)) {
+            if (settings.overlayEnabled && !settings.discreetBackgroundMode && Settings.canDrawOverlays(this@FlowEngineService)) {
                 overlayManager.show()
                 isOverlayVisible = true
             }
@@ -127,24 +130,35 @@ class FlowEngineService : Service() {
     private fun observeStateAndOverlay() {
         val app = CohereFlowApp.instance
 
-        // 1. Low-frequency notification updates ONLY on state/model transitions (eliminates 30fps Binder IPC!)
+        // 1. Low-frequency notification updates ONLY on state/mode transitions (eliminates 30fps Binder IPC!)
         serviceScope.launch {
             combine(
                 app.coordinator.sessionState,
                 app.preferences.settingsFlow
             ) { session, settings ->
-                when (session) {
-                    is FlowSessionState.Recording ->
-                        if (session.isCommandMode) "Listening for Voice Command..." else "Listening · ${settings.selectedModel.family.paramCount}"
-                    is FlowSessionState.Transcribing -> session.statusText
-                    is FlowSessionState.Completed -> "Inserted (${session.latencyMs}ms · ${"%.1f".format(session.rtfx)}×)"
-                    is FlowSessionState.Error -> session.message
-                    FlowSessionState.Idle -> "${settings.selectedModel.displayName} · Ready"
+                val isDiscreetActive = (session as? FlowSessionState.Recording)?.isDiscreetMode == true ||
+                    settings.discreetBackgroundMode
+                if (isDiscreetActive) {
+                    val subtitle = if (session is FlowSessionState.Recording) "Session active" else "Ambient ready"
+                    "D:$subtitle" to true
+                } else {
+                    val subtitle = when (session) {
+                        is FlowSessionState.Recording ->
+                            if (session.isCommandMode) "Listening for Voice Command..." else "Listening · ${settings.selectedModel.family.paramCount}"
+                        is FlowSessionState.Transcribing -> session.statusText
+                        is FlowSessionState.Completed -> "Inserted (${session.latencyMs}ms · ${"%.1f".format(session.rtfx)}×)"
+                        is FlowSessionState.Error -> session.message
+                        FlowSessionState.Idle -> "${settings.selectedModel.displayName} · Ready"
+                    }
+                    "N:$subtitle" to false
                 }
-            }.collect { subtitle ->
-                if (subtitle != lastNotificationSubtitle) {
-                    lastNotificationSubtitle = subtitle
-                    updateNotification(subtitle)
+            }.collect { (key, discreet) ->
+                if (key != lastNotificationKey) {
+                    lastNotificationKey = key
+                    val subtitle = key.substring(2)
+                    val notif = if (discreet) buildDiscreetNotification(subtitle) else buildNotification(subtitle)
+                    val mgr = getSystemService(NotificationManager::class.java)
+                    mgr.notify(NOTIFICATION_ID, notif)
                 }
             }
         }
@@ -160,7 +174,15 @@ class FlowEngineService : Service() {
             ) { session, telemetry, settings, fieldFocused, livePreview ->
                 OverlayRenderFrame(session, telemetry, settings, fieldFocused, livePreview)
             }.collect { (session, telemetry, settings, fieldFocused, livePreview) ->
-                if (settings.overlayEnabled && Settings.canDrawOverlays(this@FlowEngineService)) {
+                val hideForDiscreet = (session as? FlowSessionState.Recording)?.isDiscreetMode == true ||
+                    (settings.discreetBackgroundMode && session is FlowSessionState.Recording)
+
+                if (hideForDiscreet) {
+                    if (overlayManager.isShowing) {
+                        overlayManager.hide()
+                        isOverlayVisible = false
+                    }
+                } else if (settings.overlayEnabled && Settings.canDrawOverlays(this@FlowEngineService)) {
                     val shouldShow = !settings.autoShowOverlayOnFocus ||
                         fieldFocused ||
                         session !is FlowSessionState.Idle
@@ -187,19 +209,29 @@ class FlowEngineService : Service() {
         val livePreview: String
     )
 
-    private var lastNotificationSubtitle: String = ""
-
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_RECORDING_FOREGROUND -> {
                 startForegroundCompat(
-                    notification = buildNotification("Recording voice with Cohere Transcribe 2..."),
+                    notification = buildNotification("Listening with Cohere Transcribe 2..."),
+                    withMic = true
+                )
+            }
+            ACTION_DISCREET_RECORDING_FOREGROUND -> {
+                if (overlayManager.isShowing) {
+                    overlayManager.hide()
+                    isOverlayVisible = false
+                }
+                startForegroundCompat(
+                    notification = buildDiscreetNotification("Session active"),
                     withMic = true
                 )
             }
             ACTION_IDLE_FOREGROUND -> {
+                val discreet = lastNotificationKey.startsWith("D:")
                 startForegroundCompat(
-                    notification = buildNotification("Cohere Transcribe 2 warm in RAM • Ready"),
+                    notification = if (discreet) buildDiscreetNotification("Ambient ready")
+                    else buildNotification("Cohere Transcribe 2 warm in RAM • Ready"),
                     withMic = false
                 )
             }
@@ -253,9 +285,9 @@ class FlowEngineService : Service() {
         }
     }
 
-    private fun createNotificationChannel() {
+    private fun createNotificationChannels() {
         val mgr = getSystemService(NotificationManager::class.java)
-        val channel = NotificationChannel(
+        val mainChannel = NotificationChannel(
             CHANNEL_ID,
             "Cohere Engine & Pill",
             NotificationManager.IMPORTANCE_LOW
@@ -263,12 +295,37 @@ class FlowEngineService : Service() {
             description = "Keeps Cohere Transcribe 2 warm in memory and powers the over-the-top dictation pill."
             setShowBadge(false)
         }
-        mgr.createNotificationChannel(channel)
+        val discreetChannel = NotificationChannel(
+            CHANNEL_ID_DISCREET,
+            "Ambient Notes (Discreet)",
+            NotificationManager.IMPORTANCE_MIN
+        ).apply {
+            description = "Silent minimized notification with no status bar icon for discreet background capture."
+            setShowBadge(false)
+            lockscreenVisibility = Notification.VISIBILITY_SECRET
+        }
+        mgr.createNotificationChannel(mainChannel)
+        mgr.createNotificationChannel(discreetChannel)
     }
 
-    private fun updateNotification(subtitle: String) {
-        val mgr = getSystemService(NotificationManager::class.java)
-        mgr.notify(NOTIFICATION_ID, buildNotification(subtitle))
+    private fun buildDiscreetNotification(subtitle: String): Notification {
+        val openAppPi = PendingIntent.getActivity(
+            this,
+            1,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID_DISCREET)
+            .setSmallIcon(R.drawable.ic_ambient_dot)
+            .setContentTitle("Ambient Notes")
+            .setContentText(subtitle)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setOngoing(true)
+            .setSilent(true)
+            .setShowWhen(false)
+            .setContentIntent(openAppPi)
+            .build()
     }
 
     private fun buildNotification(subtitle: String): Notification {

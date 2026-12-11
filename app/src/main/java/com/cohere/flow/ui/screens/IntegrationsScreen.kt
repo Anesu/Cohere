@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,17 +32,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HeadsetMic
+import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Memory
@@ -51,18 +54,23 @@ import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.ScreenshotMonitor
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.SettingsBrightness
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -78,18 +86,31 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.cohere.flow.data.FlowSettings
 import com.cohere.flow.data.HardwareTriggerMode
 import com.cohere.flow.integration.FlowAccessibilityService
 import com.cohere.flow.service.FlowEngineService
+import com.cohere.flow.service.FlowSessionState
 import com.cohere.flow.ui.FlowViewModel
+import com.cohere.flow.ui.components.CategorySheetRow
 import com.cohere.flow.ui.components.ChevronFriezeDivider
 import com.cohere.flow.ui.components.CompactToggleRow
-import com.cohere.flow.ui.components.DisclosureSection
+import com.cohere.flow.ui.components.PresetMonolithCard
 import com.cohere.flow.ui.components.StoneCard
+import com.cohere.flow.ui.theme.AppThemeMode
 import com.cohere.flow.ui.theme.FlowColors
 import com.cohere.flow.ui.theme.GoldenSpace
 
-@OptIn(ExperimentalLayoutApi::class)
+private enum class SettingsSheet {
+    VAULT,
+    DISCREET,
+    PILL,
+    TRIGGERS,
+    STORAGE,
+    ACCESSIBILITY_UNLOCK
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun IntegrationsScreen(
     viewModel: FlowViewModel,
@@ -99,6 +120,7 @@ fun IntegrationsScreen(
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsState()
+    val session by viewModel.sessionState.collectAsState()
     val a11yConnected by FlowAccessibilityService.isConnected.collectAsState()
 
     val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -109,9 +131,16 @@ fun IntegrationsScreen(
     val biometricAvailable = remember { viewModel.isBiometricAvailable() }
     val vaultHardwareBacked = remember { viewModel.isVaultHardwareBacked() }
 
-    var showA11yUnlockCard by remember(a11yConnected) { mutableStateOf(!a11yConnected) }
+    var activeSheet by remember { mutableStateOf<SettingsSheet?>(null) }
     var showPanicWipeDialog by remember { mutableStateOf(false) }
     var biometricNotice by remember { mutableStateOf<String?>(null) }
+
+    // Derive active preset for crisp visual highlight
+    val activePreset = when {
+        settings.discreetBackgroundMode -> "discreet"
+        settings.biometricLockEnabled && settings.screenPrivacyFlagSecure && settings.blockDictationWhenDeviceLocked -> "fortress"
+        else -> "standard"
+    }
 
     if (showPanicWipeDialog) {
         AlertDialog(
@@ -132,7 +161,7 @@ fun IntegrationsScreen(
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = FlowColors.TerracottaPulse,
-                        contentColor = FlowColors.TextPrimary
+                        contentColor = FlowColors.OnAccent
                     )
                 ) { Text("Wipe Now") }
             },
@@ -149,39 +178,118 @@ fun IntegrationsScreen(
             .padding(horizontal = GoldenSpace.lg, vertical = GoldenSpace.md),
         verticalArrangement = Arrangement.spacedBy(GoldenSpace.md)
     ) {
-        // Companion Sheet Crown: Double-Chevron Frieze + Eyebrow + Serif Title
-        ChevronFriezeDivider(height = 16.dp)
+        ChevronFriezeDivider(height = 14.dp)
 
-        Column {
-            Text(
-                text = "S26 ULTRA INTEGRATIONS",
-                style = MaterialTheme.typography.labelSmall,
-                color = FlowColors.SoapstoneGold
-            )
-            Text(
-                text = "Vault, Pill & Keys",
-                style = MaterialTheme.typography.headlineMedium,
-                color = FlowColors.TextPrimary
+        // Header + 3-Way Theme Switcher (System | Dzimba Dark | Mabwe Light)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text(
+                    text = "S26 ULTRA",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FlowColors.SoapstoneGold
+                )
+                Text(
+                    text = "Settings",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = FlowColors.TextPrimary
+                )
+            }
+
+            ThemeModePillSwitcher(
+                selected = settings.themeMode,
+                onSelect = { mode -> viewModel.updateSettings { it.copy(themeMode = mode) } }
             )
         }
 
-        // Companion Sheet 2x2 Tactile Visual Status Grid
-        Column(verticalArrangement = Arrangement.spacedBy(GoldenSpace.sm)) {
+        // 1-Tap Quick Presets (Standard | Fortress | Discreet)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
+        ) {
+            PresetMonolithCard(
+                modifier = Modifier.weight(1f),
+                title = "Standard",
+                tagline = "Balanced",
+                icon = Icons.Rounded.Mic,
+                selected = activePreset == "standard",
+                accentColor = FlowColors.SoapstoneGold
+            ) {
+                viewModel.updateSettings {
+                    it.copy(
+                        discreetBackgroundMode = false,
+                        incognitoMode = false,
+                        overlayEnabled = true,
+                        liveStreamingPreview = true,
+                        hapticFeedback = true
+                    )
+                }
+            }
+
+            PresetMonolithCard(
+                modifier = Modifier.weight(1f),
+                title = "Fortress",
+                tagline = "Locked vault",
+                icon = Icons.Rounded.Shield,
+                selected = activePreset == "fortress",
+                accentColor = FlowColors.MalachiteReady
+            ) {
+                val applyFortress = {
+                    viewModel.updateSettings {
+                        it.copy(
+                            discreetBackgroundMode = false,
+                            biometricLockEnabled = biometricAvailable,
+                            biometricTimeoutSec = 60,
+                            screenPrivacyFlagSecure = true,
+                            blockDictationWhenDeviceLocked = true,
+                            sensitiveClipboard = true,
+                            clipboardAutoClearSec = 30,
+                            pillTripleTapQuickLock = true,
+                            allowExternalAutomation = false
+                        )
+                    }
+                }
+                if (!settings.biometricLockEnabled && biometricAvailable) {
+                    onVerifyBiometric({ applyFortress() }, { biometricNotice = it })
+                } else {
+                    applyFortress()
+                }
+            }
+
+            PresetMonolithCard(
+                modifier = Modifier.weight(1f),
+                title = "Discreet",
+                tagline = "Ambient 2h+",
+                icon = Icons.Rounded.Hearing,
+                selected = activePreset == "discreet",
+                accentColor = FlowColors.ZambeziMist
+            ) {
+                viewModel.updateSettings {
+                    it.copy(
+                        discreetBackgroundMode = true,
+                        liveStreamingPreview = true
+                    )
+                }
+            }
+        }
+
+        // Compact Single-Bar System Health Strip (replaces bulky 2x2 grid!)
+        StoneCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                MonolithStatusTile(
-                    modifier = Modifier.weight(1f),
-                    icon = Icons.Rounded.Mic,
-                    title = "Continuous Mic",
+                HealthDotChip(
+                    label = "Mic",
                     active = hasMic,
                     onClick = { if (hasMic) onRequestNotificationPermission() else onRequestMicPermission() }
                 )
-                MonolithStatusTile(
-                    modifier = Modifier.weight(1f),
-                    icon = Icons.Rounded.GraphicEq,
-                    title = "Floating Pill",
+                HealthDotChip(
+                    label = "Pill",
                     active = hasOverlay && FlowEngineService.isOverlayVisible,
                     onClick = {
                         if (!hasOverlay) {
@@ -195,23 +303,13 @@ fun IntegrationsScreen(
                         }
                     }
                 )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
-            ) {
-                MonolithStatusTile(
-                    modifier = Modifier.weight(1f),
-                    icon = Icons.Rounded.AccessibilityNew,
-                    title = "Injector & Keys",
+                HealthDotChip(
+                    label = "Injector",
                     active = a11yConnected,
-                    onClick = { showA11yUnlockCard = !showA11yUnlockCard }
+                    onClick = { activeSheet = SettingsSheet.ACCESSIBILITY_UNLOCK }
                 )
-                MonolithStatusTile(
-                    modifier = Modifier.weight(1f),
-                    icon = Icons.Rounded.Memory,
-                    title = "16GB Local Warm",
+                HealthDotChip(
+                    label = "16GB",
                     active = batteryUnrestricted,
                     onClick = {
                         if (!batteryUnrestricted) {
@@ -231,700 +329,770 @@ fun IntegrationsScreen(
             }
         }
 
-        // Contextual Restricted Settings Unlock Card (for Android 14–16 sideloaded APKs)
-        AnimatedVisibility(visible = showA11yUnlockCard) {
-            StoneCard(
-                modifier = Modifier.fillMaxWidth(),
-                highlighted = !a11yConnected,
-                accentBorder = FlowColors.TerracottaPulse
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.LockOpen, null, tint = FlowColors.SunlitOchre, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(GoldenSpace.sm))
-                    Text(
-                        text = if (a11yConnected) "Injector Connected" else "Unlock Sideload Accessibility",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = FlowColors.SunlitOchre
-                    )
-                }
-                Spacer(Modifier.height(GoldenSpace.sm))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    StepPill(Modifier.weight(1f), "1", "App Info")
-                    StepPill(Modifier.weight(1.25f), "2", "⋮ Allow restricted")
-                    StepPill(Modifier.weight(1f), "3", "Enable")
-                }
-                Spacer(Modifier.height(GoldenSpace.md))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
-                ) {
-                    Button(
-                        onClick = {
-                            context.startActivity(
-                                Intent(
-                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                    Uri.parse("package:${context.packageName}")
-                                )
-                            )
-                        },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = FlowColors.SoapstoneGold,
-                            contentColor = FlowColors.BgObsidian
-                        )
-                    ) { Text("1. App Info") }
-
-                    OutlinedButton(
-                        onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("2. Accessibility") }
-                }
-            }
+        // Progressive Disclosure: 5 Clean Single-Line Category Cards -> Modal Bottom Sheets
+        val vaultSummary = buildString {
+            append(if (settings.biometricLockEnabled) "Fingerprint · " else "Unlocked · ")
+            append(if (settings.clipboardAutoClearSec > 0) "${settings.clipboardAutoClearSec}s clip" else "Clip off")
+            if (settings.incognitoMode) append(" · Incognito")
         }
-
-        // Security & Privacy Vault (Ultrasonic Fingerprint Lock + StrongBox/TEE AES-256-GCM)
-        DisclosureSection(
+        CategorySheetRow(
             title = "Security & Privacy Vault",
-            badge = if (settings.biometricLockEnabled) "Locked · AES-256" else if (vaultHardwareBacked) "AES-256" else "Vault",
+            subtitle = vaultSummary,
+            badge = if (settings.biometricLockEnabled) "Locked" else "AES-256",
             icon = Icons.Rounded.Security,
-            initiallyExpanded = true
-        ) {
-            // Hardware Keystore Status Strip
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(GoldenSpace.sm))
-                    .background(FlowColors.BgObsidian.copy(alpha = 0.75f))
-                    .border(
-                        1.dp,
-                        if (vaultHardwareBacked) FlowColors.MalachiteReady.copy(alpha = 0.55f) else FlowColors.BorderSubtle,
-                        RoundedCornerShape(GoldenSpace.sm)
-                    )
-                    .padding(horizontal = GoldenSpace.md, vertical = GoldenSpace.sm),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(if (vaultHardwareBacked) FlowColors.MalachiteReady else FlowColors.SoapstoneGold)
-                    )
-                    Spacer(Modifier.width(GoldenSpace.sm))
-                    Text(
-                        text = if (vaultHardwareBacked) "StrongBox / TEE · AES-256-GCM" else "AES-256-GCM Vault",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = FlowColors.TextPrimary
-                    )
-                }
-                if (settings.biometricLockEnabled) {
-                    Text(
-                        text = "Lock Now",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = FlowColors.SoapstoneGold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(FlowColors.SurfacePlinth)
-                            .clickable { viewModel.lockVaultNow() }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
+            accentColor = if (settings.biometricLockEnabled) FlowColors.MalachiteReady else FlowColors.SoapstoneGold,
+            onClick = {
+                biometricNotice = null
+                activeSheet = SettingsSheet.VAULT
             }
+        )
 
-            // Ultrasonic Fingerprint Vault Lock
-            CompactToggleRow(
-                title = "Fingerprint Vault Lock",
-                checked = settings.biometricLockEnabled,
-                onCheckedChange = { wantEnable ->
-                    biometricNotice = null
-                    if (wantEnable) {
-                        if (!biometricAvailable) {
-                            biometricNotice = "Enroll a fingerprint or screen lock in Android Settings first."
-                        } else {
-                            onVerifyBiometric(
-                                {
-                                    viewModel.updateSettings { it.copy(biometricLockEnabled = true) }
-                                },
-                                { err -> biometricNotice = err }
-                            )
-                        }
-                    } else {
-                        onVerifyBiometric(
-                            {
-                                viewModel.updateSettings { it.copy(biometricLockEnabled = false) }
-                            },
-                            { err -> biometricNotice = err }
-                        )
-                    }
-                },
-                icon = Icons.Rounded.Fingerprint,
-                hint = "Locks Cohere transcripts, audio vault, dictionary & keys behind S26 Ultra ultrasonic fingerprint."
-            )
-
-            biometricNotice?.let { msg ->
-                Text(
-                    text = msg,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = FlowColors.TerracottaPulse
-                )
-            }
-
-            // Auto-Lock Timeout Pills
-            AnimatedVisibility(visible = settings.biometricLockEnabled) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Auto-Lock Timeout",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = FlowColors.TextSecondary
-                    )
-                    val timeoutOptions = listOf(0 to "Now", 60 to "1m", 300 to "5m", 900 to "15m")
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
-                    ) {
-                        timeoutOptions.forEach { (sec, label) ->
-                            val chosen = settings.biometricTimeoutSec == sec
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(GoldenSpace.sm))
-                                    .background(if (chosen) FlowColors.SoapstoneGold else FlowColors.SurfaceElevated)
-                                    .clickable { viewModel.updateSettings { it.copy(biometricTimeoutSec = sec) } }
-                                    .padding(vertical = 7.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (chosen) FlowColors.BgObsidian else FlowColors.TextPrimary
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            CompactToggleRow(
-                title = "Screen Privacy (FLAG_SECURE)",
-                checked = settings.screenPrivacyFlagSecure,
-                onCheckedChange = { v -> viewModel.updateSettings { it.copy(screenPrivacyFlagSecure = v) } },
-                icon = Icons.Rounded.ScreenshotMonitor,
-                hint = "Blocks screenshots, screen recorders & blanks Recents app preview."
-            )
-
-            CompactToggleRow(
-                title = "Zero-Retention Incognito",
-                checked = settings.incognitoMode,
-                onCheckedChange = { v -> viewModel.updateSettings { it.copy(incognitoMode = v) } },
-                icon = Icons.Rounded.VisibilityOff,
-                hint = "Never writes transcripts or audio to storage. Dictates directly & forgets."
-            )
-
-            CompactToggleRow(
-                title = "Block Mic When Phone Locked",
-                checked = settings.blockDictationWhenDeviceLocked,
-                onCheckedChange = { v -> viewModel.updateSettings { it.copy(blockDictationWhenDeviceLocked = v) } },
-                icon = Icons.Rounded.MicOff,
-                hint = "Ignores Side Button, Volume & Headset triggers while S26 Ultra keyguard is locked."
-            )
-
-            CompactToggleRow(
-                title = "Private Clipboard Flag",
-                checked = settings.sensitiveClipboard,
-                onCheckedChange = { v -> viewModel.updateSettings { it.copy(sensitiveClipboard = v) } },
-                icon = Icons.Rounded.Lock,
-                hint = "Marks copied thoughts EXTRA_IS_SENSITIVE so One UI hides clipboard popups."
-            )
-
-            // Auto-Clear Clipboard Timer Pills (Off / 30s / 60s / 2m)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Auto-Clear Clipboard",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = FlowColors.TextSecondary
-                )
-                val clipOptions = listOf(0 to "Off", 30 to "30s", 60 to "60s", 120 to "2m")
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
-                ) {
-                    clipOptions.forEach { (sec, label) ->
-                        val chosen = settings.clipboardAutoClearSec == sec
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(GoldenSpace.sm))
-                                .background(if (chosen) FlowColors.SoapstoneGold else FlowColors.SurfaceElevated)
-                                .clickable { viewModel.updateSettings { it.copy(clipboardAutoClearSec = sec) } }
-                                .padding(vertical = 7.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
-                                color = if (chosen) FlowColors.BgObsidian else FlowColors.TextPrimary
-                            )
-                        }
-                    }
-                }
-            }
-
-            CompactToggleRow(
-                title = "Pill 3-Tap Quick Lock",
-                checked = settings.pillTripleTapQuickLock,
-                onCheckedChange = { v -> viewModel.updateSettings { it.copy(pillTripleTapQuickLock = v) } },
-                icon = Icons.Rounded.TouchApp,
-                hint = "Triple-tap the Floating Pill (or tap Quick Settings 'Cohere Lock') to lock vault, clear clipboard & unload RAM."
-            )
-
-            CompactToggleRow(
-                title = "Allow External Broadcasts",
-                checked = settings.allowExternalAutomation,
-                onCheckedChange = { v -> viewModel.updateSettings { it.copy(allowExternalAutomation = v) } },
-                icon = Icons.Rounded.Bolt,
-                hint = "Off by default so third-party apps cannot silently trigger your microphone."
-            )
-
-            // Auto-Shred Retention Pills
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Auto-Shred Retention",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = FlowColors.TextSecondary
-                )
-                val shredOptions = listOf(0 to "Off", 1 to "24h", 7 to "7d", 30 to "30d")
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
-                ) {
-                    shredOptions.forEach { (days, label) ->
-                        val chosen = settings.autoShredDays == days
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(GoldenSpace.sm))
-                                .background(if (chosen) FlowColors.SoapstoneGold else FlowColors.SurfaceElevated)
-                                .clickable { viewModel.updateSettings { it.copy(autoShredDays = days) } }
-                                .padding(vertical = 7.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
-                                color = if (chosen) FlowColors.BgObsidian else FlowColors.TextPrimary
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(4.dp))
-
-            // Instant Duress / Quick Lock + Panic Wipe Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
-            ) {
-                OutlinedButton(
-                    onClick = { viewModel.quickLockVault() },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = FlowColors.SoapstoneGold,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Quick Lock", color = FlowColors.SoapstoneGold)
-                }
-
-                OutlinedButton(
-                    onClick = { showPanicWipeDialog = true },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteForever,
-                        contentDescription = null,
-                        tint = FlowColors.TerracottaPulse,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Panic Wipe", color = FlowColors.TerracottaPulse)
-                }
-            }
-        }
-
-        // Over-the-Top Floating Pill: Live Resize & Transparency Controls (Directly Requested!)
-        StoneCard(
-            modifier = Modifier.fillMaxWidth(),
-            withMasonry = true
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.AspectRatio, null, tint = FlowColors.SoapstoneGold, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(GoldenSpace.sm))
-                    Text("Floating Pill Appearance", style = MaterialTheme.typography.titleSmall, color = FlowColors.TextPrimary)
-                }
-                Text(
-                    text = "${(settings.overlayScale * 100).toInt()}% · ${(settings.overlayOpacity * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = FlowColors.SoapstoneGold
-                )
-            }
-
-            Spacer(Modifier.height(GoldenSpace.md))
-
-            // Live miniature preview of the pill reflecting current scale & opacity
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(64.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                val previewW = (132f * settings.overlayScale).coerceIn(92f, 210f).dp
-                val previewH = (36f * settings.overlayScale).coerceIn(26f, 54f).dp
-                Row(
-                    modifier = Modifier
-                        .width(previewW)
-                        .height(previewH)
-                        .alpha(settings.overlayOpacity)
-                        .clip(RoundedCornerShape(50))
-                        .background(FlowColors.BgObsidian)
-                        .border(1.5.dp, FlowColors.SoapstoneGold, RoundedCornerShape(50))
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size((8f * settings.overlayScale).coerceIn(6f, 12f).dp)
-                            .clip(CircleShape)
-                            .background(FlowColors.TerracottaPulse)
-                    )
-                    Text("0:12", style = MaterialTheme.typography.labelSmall, color = FlowColors.TextPrimary)
-                    Icon(
-                        Icons.Rounded.Mic,
-                        contentDescription = null,
-                        tint = FlowColors.SoapstoneGold,
-                        modifier = Modifier.size((14f * settings.overlayScale).coerceIn(11f, 20f).dp)
-                    )
-                }
-            }
-
-            // Pill Size Slider (65% – 150%)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Pill Size", style = MaterialTheme.typography.bodySmall, color = FlowColors.TextSecondary)
-                Text("${(settings.overlayScale * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = FlowColors.SunlitOchre)
-            }
-            Slider(
-                value = settings.overlayScale,
-                onValueChange = { v -> viewModel.updateSettings { it.copy(overlayScale = v) } },
-                valueRange = 0.65f..1.50f,
-                colors = SliderDefaults.colors(
-                    thumbColor = FlowColors.SoapstoneGold,
-                    activeTrackColor = FlowColors.SoapstoneGold
-                )
-            )
-
-            // Active Opacity Slider (25% – 100%)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Opacity, null, tint = FlowColors.SoapstoneGold, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Active Opacity", style = MaterialTheme.typography.bodySmall, color = FlowColors.TextSecondary)
-                }
-                Text("${(settings.overlayOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = FlowColors.SunlitOchre)
-            }
-            Slider(
-                value = settings.overlayOpacity,
-                onValueChange = { v -> viewModel.updateSettings { it.copy(overlayOpacity = v) } },
-                valueRange = 0.25f..1.0f,
-                colors = SliderDefaults.colors(
-                    thumbColor = FlowColors.SoapstoneGold,
-                    activeTrackColor = FlowColors.SoapstoneGold
-                )
-            )
-
-            // Idle Ghost Transparency Slider (15% – 100%)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Idle Ghost Opacity", style = MaterialTheme.typography.bodySmall, color = FlowColors.TextSecondary)
-                Text("${(settings.overlayIdleOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = FlowColors.SunlitOchre)
-            }
-            Slider(
-                value = settings.overlayIdleOpacity,
-                onValueChange = { v -> viewModel.updateSettings { it.copy(overlayIdleOpacity = v) } },
-                valueRange = 0.15f..1.0f,
-                colors = SliderDefaults.colors(
-                    thumbColor = FlowColors.SoapstoneGold,
-                    activeTrackColor = FlowColors.SoapstoneGold
-                )
-            )
-
-            CompactToggleRow(
-                title = "Auto-Show on Focus",
-                checked = settings.autoShowOverlayOnFocus,
-                onCheckedChange = { v -> viewModel.updateSettings { it.copy(autoShowOverlayOnFocus = v) } },
-                icon = Icons.Rounded.TouchApp
-            )
-            CompactToggleRow(
-                title = "Magnetic Edge Dock",
-                checked = settings.dockOverlayToEdge,
-                onCheckedChange = { v -> viewModel.updateSettings { it.copy(dockOverlayToEdge = v) } }
-            )
-        }
-
-        // Progressive Disclosure Accordions (matching Companion Sheet thin right-chevron rows)
-        DisclosureSection(
-            title = "Model Storage Vault",
-            badge = if (hasSharedVault) "Models > Cohere" else "Private",
-            icon = Icons.Rounded.FolderOpen
-        ) {
-            Text(
-                text = if (hasSharedVault) {
-                    "Models are saved in Internal storage > Models > Cohere and persist across reinstalls."
-                } else {
-                    "Grant All Files Access so Cohere saves models to Internal storage > Models > Cohere."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = FlowColors.TextSecondary
-            )
-            if (!hasSharedVault && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                Button(
-                    onClick = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(
-                                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                    Uri.parse("package:${context.packageName}")
-                                )
-                            )
-                        }.onFailure {
-                            context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = FlowColors.SoapstoneGold, contentColor = FlowColors.BgObsidian)
-                ) { Text("Grant Models > Cohere Access") }
-            }
-        }
-
-        DisclosureSection(
-            title = "Side Button & S Pen",
-            badge = "Cohere Trigger",
-            icon = Icons.Rounded.PowerSettingsNew
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                StepPill(Modifier.weight(1f), "2×", "Side Key")
-                StepPill(Modifier.weight(1f), "→", "Open App")
-                StepPill(Modifier.weight(1.2f), "✦", "Cohere Trigger")
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
-            ) {
-                Button(
-                    onClick = {
-                        runCatching {
-                            context.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
-                        }.onFailure {
-                            context.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = FlowColors.SoapstoneGold,
-                        contentColor = FlowColors.BgObsidian
-                    )
-                ) { Text("Digital Assistant") }
-
-                OutlinedButton(
-                    onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) } },
-                    modifier = Modifier.weight(1f)
-                ) { Text("One UI Settings") }
-            }
-        }
-
-        DisclosureSection(
-            title = "Hardware Keys & Haptics",
-            badge = when (settings.hardwareTriggerMode) {
-                HardwareTriggerMode.DISABLED -> "Off"
-                HardwareTriggerMode.DOUBLE_PRESS_VOL_DOWN -> "2× Vol−"
-                HardwareTriggerMode.HOLD_VOL_DOWN_PTT -> "Hold Vol−"
-                HardwareTriggerMode.HOLD_VOL_UP_PTT -> "Hold Vol+"
-                HardwareTriggerMode.BOTH_VOLUME_KEYS -> "Vol+ & −"
+        val isDiscreetRecording = (session as? FlowSessionState.Recording)?.isDiscreetMode == true
+        CategorySheetRow(
+            title = "Discreet Background Mode",
+            subtitle = if (settings.discreetBackgroundMode || isDiscreetRecording) {
+                "Silent notif · Hidden pill · Up to 3h stream"
+            } else {
+                "Sermons, lectures & silent ambient capture"
             },
-            icon = Icons.AutoMirrored.Rounded.VolumeUp
-        ) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm),
-                verticalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
-            ) {
-                val labels = mapOf(
-                    HardwareTriggerMode.DISABLED to "Off",
-                    HardwareTriggerMode.DOUBLE_PRESS_VOL_DOWN to "2× Vol−",
-                    HardwareTriggerMode.HOLD_VOL_DOWN_PTT to "Hold Vol− PTT",
-                    HardwareTriggerMode.HOLD_VOL_UP_PTT to "Hold Vol+ PTT",
-                    HardwareTriggerMode.BOTH_VOLUME_KEYS to "Vol+ & Vol−"
-                )
-                HardwareTriggerMode.entries.forEach { mode ->
-                    val chosen = settings.hardwareTriggerMode == mode
-                    Text(
-                        text = labels[mode] ?: mode.displayName,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (chosen) FlowColors.BgObsidian else FlowColors.TextPrimary,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(GoldenSpace.sm))
-                            .background(if (chosen) FlowColors.SoapstoneGold else FlowColors.SurfaceElevated)
-                            .clickable { viewModel.updateSettings { it.copy(hardwareTriggerMode = mode) } }
-                            .padding(horizontal = GoldenSpace.md, vertical = GoldenSpace.sm)
-                    )
-                }
-            }
-            CompactToggleRow(
-                title = "Headset / S Pen Key",
-                checked = settings.headsetButtonTrigger,
-                onCheckedChange = { v -> viewModel.updateSettings { it.copy(headsetButtonTrigger = v) } },
-                icon = Icons.Rounded.HeadsetMic
-            )
-            CompactToggleRow(
-                title = "Linear Haptics",
-                checked = settings.hapticFeedback,
-                onCheckedChange = { v -> viewModel.updateSettings { it.copy(hapticFeedback = v) } }
-            )
-            CompactToggleRow(
-                title = "Audio Chimes",
-                checked = settings.soundCues,
-                onCheckedChange = { v -> viewModel.updateSettings { it.copy(soundCues = v) } }
-            )
-            CompactToggleRow(
-                title = "Start Warm on Boot",
-                checked = settings.autoStartOnBoot,
-                onCheckedChange = { v -> viewModel.updateSettings { it.copy(autoStartOnBoot = v) } }
-            )
-        }
+            badge = when {
+                isDiscreetRecording -> "Active"
+                settings.discreetBackgroundMode -> "On"
+                else -> "Off"
+            },
+            icon = Icons.Rounded.Hearing,
+            accentColor = FlowColors.ZambeziMist,
+            onClick = { activeSheet = SettingsSheet.DISCREET }
+        )
 
-        DisclosureSection(
-            title = "Voice IME & Automation",
-            icon = Icons.Rounded.Keyboard
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
-            ) {
-                OutlinedButton(
-                    onClick = { context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Enable IME") }
-                OutlinedButton(
-                    onClick = {
-                        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                        imm.showInputMethodPicker()
-                    },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Switch KB") }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
-            ) {
-                OutlinedButton(
-                    onClick = { viewModel.copyText("cohereflow://toggle") },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Rounded.ContentCopy, null, Modifier.size(14.dp))
-                    Text(" Deep Link")
-                }
-                OutlinedButton(
-                    onClick = { viewModel.copyText("com.cohere.flow.BROADCAST_TOGGLE") },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Rounded.Bolt, null, Modifier.size(14.dp))
-                    Text(" Broadcast")
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
-            ) {
-                Button(
-                    onClick = { viewModel.startKeepWarmService(context) },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = FlowColors.MalachiteDeep, contentColor = FlowColors.TextPrimary)
-                ) { Text("Start Engine") }
-                OutlinedButton(
-                    onClick = { viewModel.stopKeepWarmService(context) },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Stop") }
-            }
+        CategorySheetRow(
+            title = "Floating Pill & Appearance",
+            subtitle = "Size ${(settings.overlayScale * 100).toInt()}% · Active ${(settings.overlayOpacity * 100).toInt()}% · Ghost ${(settings.overlayIdleOpacity * 100).toInt()}%",
+            badge = "${(settings.overlayScale * 100).toInt()}%",
+            icon = Icons.Rounded.AspectRatio,
+            accentColor = FlowColors.SoapstoneGold,
+            onClick = { activeSheet = SettingsSheet.PILL }
+        )
+
+        val triggerBadge = when (settings.hardwareTriggerMode) {
+            HardwareTriggerMode.DISABLED -> "Side Key"
+            HardwareTriggerMode.DOUBLE_PRESS_VOL_DOWN -> "2× Vol−"
+            HardwareTriggerMode.HOLD_VOL_DOWN_PTT -> "Hold Vol−"
+            HardwareTriggerMode.HOLD_VOL_UP_PTT -> "Hold Vol+"
+            HardwareTriggerMode.BOTH_VOLUME_KEYS -> "Vol+ & −"
         }
+        CategorySheetRow(
+            title = "S26 Keys, S Pen & Voice IME",
+            subtitle = "Side Button, Volume PTT, Haptics & Automation",
+            badge = triggerBadge,
+            icon = Icons.Rounded.PowerSettingsNew,
+            accentColor = FlowColors.SoapstoneGold,
+            onClick = { activeSheet = SettingsSheet.TRIGGERS }
+        )
+
+        CategorySheetRow(
+            title = "Model Storage Vault",
+            subtitle = if (hasSharedVault) "Internal storage > Models > Cohere" else "Private app folder (tap to persist)",
+            badge = if (hasSharedVault) "Shared" else "Private",
+            icon = Icons.Rounded.FolderOpen,
+            accentColor = if (hasSharedVault) FlowColors.MalachiteReady else FlowColors.SoapstoneGold,
+            onClick = { activeSheet = SettingsSheet.STORAGE }
+        )
 
         Spacer(Modifier.height(GoldenSpace.sm))
+    }
+
+    // Focused Bottom Sheet for whichever single category the user opened
+    val sheet = activeSheet
+    if (sheet != null) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { activeSheet = null },
+            sheetState = sheetState,
+            containerColor = FlowColors.SurfaceCard,
+            contentColor = FlowColors.TextPrimary
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = GoldenSpace.lg, vertical = GoldenSpace.sm),
+                verticalArrangement = Arrangement.spacedBy(GoldenSpace.md)
+            ) {
+                ChevronFriezeDivider(height = 12.dp)
+                when (sheet) {
+                    SettingsSheet.VAULT -> VaultSheetContent(
+                        settings = settings,
+                        viewModel = viewModel,
+                        vaultHardwareBacked = vaultHardwareBacked,
+                        biometricAvailable = biometricAvailable,
+                        biometricNotice = biometricNotice,
+                        onSetNotice = { biometricNotice = it },
+                        onVerifyBiometric = onVerifyBiometric,
+                        onRequestPanicWipe = {
+                            activeSheet = null
+                            showPanicWipeDialog = true
+                        },
+                        onQuickLock = {
+                            activeSheet = null
+                            viewModel.quickLockVault()
+                        }
+                    )
+                    SettingsSheet.DISCREET -> DiscreetSheetContent(
+                        settings = settings,
+                        isRecordingDiscreet = (session as? FlowSessionState.Recording)?.isDiscreetMode == true,
+                        viewModel = viewModel,
+                        onClose = { activeSheet = null }
+                    )
+                    SettingsSheet.PILL -> PillSheetContent(
+                        settings = settings,
+                        viewModel = viewModel
+                    )
+                    SettingsSheet.TRIGGERS -> TriggersSheetContent(
+                        context = context,
+                        settings = settings,
+                        viewModel = viewModel
+                    )
+                    SettingsSheet.STORAGE -> StorageSheetContent(
+                        context = context,
+                        hasSharedVault = hasSharedVault
+                    )
+                    SettingsSheet.ACCESSIBILITY_UNLOCK -> AccessibilityUnlockSheetContent(
+                        context = context,
+                        a11yConnected = a11yConnected
+                    )
+                }
+                Spacer(Modifier.height(GoldenSpace.md))
+            }
+        }
     }
 }
 
 @Composable
-private fun MonolithStatusTile(
-    modifier: Modifier,
-    icon: ImageVector,
-    title: String,
+private fun ThemeModePillSwitcher(
+    selected: AppThemeMode,
+    onSelect: (AppThemeMode) -> Unit
+) {
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(FlowColors.SurfaceCard)
+            .border(1.dp, FlowColors.BorderSubtle, shape)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        listOf(
+            Triple(AppThemeMode.SYSTEM, Icons.Rounded.SettingsBrightness, "Auto"),
+            Triple(AppThemeMode.DARK, Icons.Rounded.DarkMode, "Dark"),
+            Triple(AppThemeMode.LIGHT, Icons.Rounded.LightMode, "Light")
+        ).forEach { (mode, icon, label) ->
+            val chosen = selected == mode
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (chosen) FlowColors.SoapstoneGold else FlowColors.SurfaceCard)
+                    .clickable { onSelect(mode) }
+                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = if (chosen) FlowColors.OnAccent else FlowColors.TextSecondary,
+                    modifier = Modifier.size(14.dp)
+                )
+                if (chosen) {
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = FlowColors.OnAccent
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HealthDotChip(
+    label: String,
     active: Boolean,
     onClick: () -> Unit
 ) {
-    StoneCard(
-        modifier = modifier,
-        highlighted = active,
-        accentBorder = FlowColors.BorderGold,
-        onClick = onClick
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(FlowColors.SurfaceElevated)
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(if (active) FlowColors.MalachiteReady else FlowColors.TerracottaPulse)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = FlowColors.TextPrimary
+        )
+    }
+}
+
+@Composable
+private fun VaultSheetContent(
+    settings: FlowSettings,
+    viewModel: FlowViewModel,
+    vaultHardwareBacked: Boolean,
+    biometricAvailable: Boolean,
+    biometricNotice: String?,
+    onSetNotice: (String?) -> Unit,
+    onVerifyBiometric: (onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit,
+    onRequestPanicWipe: () -> Unit,
+    onQuickLock: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("Security & Privacy Vault", style = MaterialTheme.typography.headlineSmall, color = FlowColors.TextPrimary)
+        Text(
+            text = if (vaultHardwareBacked) "StrongBox AES-256" else "AES-256",
+            style = MaterialTheme.typography.labelSmall,
+            color = FlowColors.MalachiteReady
+        )
+    }
+
+    CompactToggleRow(
+        title = "Fingerprint Vault Lock",
+        checked = settings.biometricLockEnabled,
+        onCheckedChange = { wantEnable ->
+            onSetNotice(null)
+            if (wantEnable && !biometricAvailable) {
+                onSetNotice("Enroll a fingerprint or screen lock in Android Settings first.")
+            } else {
+                onVerifyBiometric(
+                    { viewModel.updateSettings { it.copy(biometricLockEnabled = wantEnable) } },
+                    { onSetNotice(it) }
+                )
+            }
+        },
+        icon = Icons.Rounded.Fingerprint,
+        hint = "Protects transcripts, audio vault, dictionary & keys behind S26 Ultra ultrasonic fingerprint."
+    )
+
+    biometricNotice?.let {
+        Text(it, style = MaterialTheme.typography.labelSmall, color = FlowColors.TerracottaPulse)
+    }
+
+    AnimatedVisibility(visible = settings.biometricLockEnabled) {
+        SegmentedPillSelector(
+            label = "Auto-Lock Timeout",
+            options = listOf(0 to "Now", 60 to "1m", 300 to "5m", 900 to "15m"),
+            selected = settings.biometricTimeoutSec,
+            onSelect = { sec -> viewModel.updateSettings { it.copy(biometricTimeoutSec = sec) } }
+        )
+    }
+
+    CompactToggleRow(
+        title = "Screen Privacy (FLAG_SECURE)",
+        checked = settings.screenPrivacyFlagSecure,
+        onCheckedChange = { v -> viewModel.updateSettings { it.copy(screenPrivacyFlagSecure = v) } },
+        icon = Icons.Rounded.ScreenshotMonitor,
+        hint = "Blocks screenshots, screen recorders & blanks Recents thumbnail."
+    )
+
+    CompactToggleRow(
+        title = "Zero-Retention Incognito",
+        checked = settings.incognitoMode,
+        onCheckedChange = { v -> viewModel.updateSettings { it.copy(incognitoMode = v) } },
+        icon = Icons.Rounded.VisibilityOff,
+        hint = "Never writes transcripts or audio to storage."
+    )
+
+    CompactToggleRow(
+        title = "Block Mic When Locked",
+        checked = settings.blockDictationWhenDeviceLocked,
+        onCheckedChange = { v -> viewModel.updateSettings { it.copy(blockDictationWhenDeviceLocked = v) } },
+        icon = Icons.Rounded.MicOff,
+        hint = "Ignores hardware triggers while S26 Ultra keyguard is locked."
+    )
+
+    CompactToggleRow(
+        title = "Private Clipboard Flag",
+        checked = settings.sensitiveClipboard,
+        onCheckedChange = { v -> viewModel.updateSettings { it.copy(sensitiveClipboard = v) } },
+        icon = Icons.Rounded.Lock,
+        hint = "Hides copied text from One UI clipboard preview popups."
+    )
+
+    SegmentedPillSelector(
+        label = "Auto-Clear Clipboard",
+        options = listOf(0 to "Off", 30 to "30s", 60 to "60s", 120 to "2m"),
+        selected = settings.clipboardAutoClearSec,
+        onSelect = { sec -> viewModel.updateSettings { it.copy(clipboardAutoClearSec = sec) } }
+    )
+
+    SegmentedPillSelector(
+        label = "Auto-Shred Retention",
+        options = listOf(0 to "Off", 1 to "24h", 7 to "7d", 30 to "30d"),
+        selected = settings.autoShredDays,
+        onSelect = { days -> viewModel.updateSettings { it.copy(autoShredDays = days) } }
+    )
+
+    CompactToggleRow(
+        title = "Pill 3-Tap Quick Lock",
+        checked = settings.pillTripleTapQuickLock,
+        onCheckedChange = { v -> viewModel.updateSettings { it.copy(pillTripleTapQuickLock = v) } },
+        icon = Icons.Rounded.TouchApp,
+        hint = "Triple-tap the Floating Pill (or Quick Settings 'Cohere Lock') to lock vault, clear clipboard & unload RAM."
+    )
+
+    CompactToggleRow(
+        title = "Allow External Broadcasts",
+        checked = settings.allowExternalAutomation,
+        onCheckedChange = { v -> viewModel.updateSettings { it.copy(allowExternalAutomation = v) } },
+        icon = Icons.Rounded.Bolt,
+        hint = "Off by default so third-party apps cannot silently trigger your mic."
+    )
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
+    ) {
+        OutlinedButton(onClick = onQuickLock, modifier = Modifier.weight(1f)) {
+            Icon(Icons.Rounded.Lock, null, tint = FlowColors.SoapstoneGold, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Quick Lock", color = FlowColors.SoapstoneGold)
+        }
+        OutlinedButton(onClick = onRequestPanicWipe, modifier = Modifier.weight(1f)) {
+            Icon(Icons.Rounded.DeleteForever, null, tint = FlowColors.TerracottaPulse, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Panic Wipe", color = FlowColors.TerracottaPulse)
+        }
+    }
+}
+
+@Composable
+private fun DiscreetSheetContent(
+    settings: FlowSettings,
+    isRecordingDiscreet: Boolean,
+    viewModel: FlowViewModel,
+    onClose: () -> Unit
+) {
+    Text("Discreet Background Mode", style = MaterialTheme.typography.headlineSmall, color = FlowColors.TextPrimary)
+    Text(
+        text = "Built for long sermons, lectures, or meetings. Minimizes Cohere's notification (no status-bar icon), hides the Floating Pill, mutes haptics/chimes, and streams up to 3 hours in <1 MB RAM directly to encrypted History.",
+        style = MaterialTheme.typography.bodySmall,
+        color = FlowColors.TextSecondary
+    )
+
+    CompactToggleRow(
+        title = "Default to Discreet Mode",
+        checked = settings.discreetBackgroundMode,
+        onCheckedChange = { v -> viewModel.updateSettings { it.copy(discreetBackgroundMode = v) } },
+        icon = Icons.Rounded.Hearing,
+        hint = "Applies minimized silent notification & auto-hidden pill whenever recording starts."
+    )
+
+    StoneCard(modifier = Modifier.fillMaxWidth()) {
+        Text("Quick Settings Shortcut", style = MaterialTheme.typography.titleSmall, color = FlowColors.SoapstoneGold)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "Add the 'Ambient Notes' tile to your One UI Quick Settings shade to start or stop a silent background session in one swipe.",
+            style = MaterialTheme.typography.bodySmall,
+            color = FlowColors.TextSecondary
+        )
+    }
+
+    Button(
+        onClick = {
+            viewModel.toggleDiscreetSession()
+            onClose()
+        },
+        modifier = Modifier.fillMaxWidth(),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (isRecordingDiscreet) FlowColors.TerracottaPulse else FlowColors.SoapstoneGold,
+            contentColor = FlowColors.OnAccent
+        )
+    ) {
+        Text(if (isRecordingDiscreet) "Stop & Save Ambient Notes" else "Start Discreet Session Now")
+    }
+}
+
+@Composable
+private fun PillSheetContent(
+    settings: FlowSettings,
+    viewModel: FlowViewModel
+) {
+    Text("Floating Pill & Appearance", style = MaterialTheme.typography.headlineSmall, color = FlowColors.TextPrimary)
+
+    // Live miniature pill preview
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(64.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        val previewW = (132f * settings.overlayScale).coerceIn(92f, 210f).dp
+        val previewH = (36f * settings.overlayScale).coerceIn(26f, 54f).dp
+        Row(
+            modifier = Modifier
+                .width(previewW)
+                .height(previewH)
+                .alpha(settings.overlayOpacity)
+                .clip(RoundedCornerShape(50))
+                .background(FlowColors.BgObsidian)
+                .border(1.5.dp, FlowColors.SoapstoneGold, RoundedCornerShape(50))
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Box(
+                modifier = Modifier
+                    .size((8f * settings.overlayScale).coerceIn(6f, 12f).dp)
+                    .clip(CircleShape)
+                    .background(FlowColors.TerracottaPulse)
+            )
+            Text("0:12", style = MaterialTheme.typography.labelSmall, color = FlowColors.TextPrimary)
+            Icon(
+                Icons.Rounded.Mic,
+                contentDescription = null,
+                tint = FlowColors.SoapstoneGold,
+                modifier = Modifier.size((14f * settings.overlayScale).coerceIn(11f, 20f).dp)
+            )
+        }
+    }
+
+    SliderRow(
+        label = "Pill Size",
+        valueText = "${(settings.overlayScale * 100).toInt()}%",
+        value = settings.overlayScale,
+        range = 0.65f..1.50f,
+        onValueChange = { v -> viewModel.updateSettings { it.copy(overlayScale = v) } }
+    )
+
+    SliderRow(
+        label = "Active Opacity",
+        valueText = "${(settings.overlayOpacity * 100).toInt()}%",
+        value = settings.overlayOpacity,
+        range = 0.25f..1.0f,
+        icon = Icons.Rounded.Opacity,
+        onValueChange = { v -> viewModel.updateSettings { it.copy(overlayOpacity = v) } }
+    )
+
+    SliderRow(
+        label = "Idle Ghost Opacity",
+        valueText = "${(settings.overlayIdleOpacity * 100).toInt()}%",
+        value = settings.overlayIdleOpacity,
+        range = 0.15f..1.0f,
+        onValueChange = { v -> viewModel.updateSettings { it.copy(overlayIdleOpacity = v) } }
+    )
+
+    CompactToggleRow(
+        title = "Auto-Show on Focus",
+        checked = settings.autoShowOverlayOnFocus,
+        onCheckedChange = { v -> viewModel.updateSettings { it.copy(autoShowOverlayOnFocus = v) } },
+        icon = Icons.Rounded.TouchApp
+    )
+    CompactToggleRow(
+        title = "Magnetic Edge Dock",
+        checked = settings.dockOverlayToEdge,
+        onCheckedChange = { v -> viewModel.updateSettings { it.copy(dockOverlayToEdge = v) } }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TriggersSheetContent(
+    context: Context,
+    settings: FlowSettings,
+    viewModel: FlowViewModel
+) {
+    Text("S26 Keys, S Pen & Voice IME", style = MaterialTheme.typography.headlineSmall, color = FlowColors.TextPrimary)
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        StepPill(Modifier.weight(1f), "2×", "Side Key")
+        StepPill(Modifier.weight(1f), "→", "Open App")
+        StepPill(Modifier.weight(1.2f), "✦", "Cohere Trigger")
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
+    ) {
+        Button(
+            onClick = {
+                runCatching { context.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }
+                    .onFailure { context.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
+            },
+            modifier = Modifier.weight(1f),
+            colors = ButtonDefaults.buttonColors(containerColor = FlowColors.SoapstoneGold, contentColor = FlowColors.OnAccent)
+        ) { Text("Digital Assistant") }
+        OutlinedButton(
+            onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) } },
+            modifier = Modifier.weight(1f)
+        ) { Text("One UI Settings") }
+    }
+
+    Text("Volume Key Trigger", style = MaterialTheme.typography.labelSmall, color = FlowColors.TextSecondary)
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm),
+        verticalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
+    ) {
+        val labels = mapOf(
+            HardwareTriggerMode.DISABLED to "Off",
+            HardwareTriggerMode.DOUBLE_PRESS_VOL_DOWN to "2× Vol−",
+            HardwareTriggerMode.HOLD_VOL_DOWN_PTT to "Hold Vol− PTT",
+            HardwareTriggerMode.HOLD_VOL_UP_PTT to "Hold Vol+ PTT",
+            HardwareTriggerMode.BOTH_VOLUME_KEYS to "Vol+ & Vol−"
+        )
+        HardwareTriggerMode.entries.forEach { mode ->
+            val chosen = settings.hardwareTriggerMode == mode
+            Text(
+                text = labels[mode] ?: mode.displayName,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (chosen) FlowColors.OnAccent else FlowColors.TextPrimary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(GoldenSpace.sm))
+                    .background(if (chosen) FlowColors.SoapstoneGold else FlowColors.SurfaceElevated)
+                    .clickable { viewModel.updateSettings { it.copy(hardwareTriggerMode = mode) } }
+                    .padding(horizontal = GoldenSpace.md, vertical = GoldenSpace.sm)
+            )
+        }
+    }
+
+    CompactToggleRow(
+        title = "Headset / S Pen Key",
+        checked = settings.headsetButtonTrigger,
+        onCheckedChange = { v -> viewModel.updateSettings { it.copy(headsetButtonTrigger = v) } },
+        icon = Icons.Rounded.HeadsetMic
+    )
+    CompactToggleRow(
+        title = "Linear Haptics",
+        checked = settings.hapticFeedback,
+        onCheckedChange = { v -> viewModel.updateSettings { it.copy(hapticFeedback = v) } }
+    )
+    CompactToggleRow(
+        title = "Audio Chimes",
+        checked = settings.soundCues,
+        onCheckedChange = { v -> viewModel.updateSettings { it.copy(soundCues = v) } }
+    )
+    CompactToggleRow(
+        title = "Start Warm on Boot",
+        checked = settings.autoStartOnBoot,
+        onCheckedChange = { v -> viewModel.updateSettings { it.copy(autoStartOnBoot = v) } }
+    )
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
+    ) {
+        OutlinedButton(
+            onClick = { context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) },
+            modifier = Modifier.weight(1f)
+        ) {
+            Icon(Icons.Rounded.Keyboard, null, Modifier.size(15.dp))
+            Text(" Enable IME")
+        }
+        OutlinedButton(
+            onClick = {
+                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                imm.showInputMethodPicker()
+            },
+            modifier = Modifier.weight(1f)
+        ) { Text("Switch KB") }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
+    ) {
+        OutlinedButton(
+            onClick = { viewModel.copyText("cohereflow://toggle") },
+            modifier = Modifier.weight(1f)
+        ) {
+            Icon(Icons.Rounded.ContentCopy, null, Modifier.size(14.dp))
+            Text(" Deep Link")
+        }
+        OutlinedButton(
+            onClick = { viewModel.copyText("com.cohere.flow.BROADCAST_TOGGLE") },
+            modifier = Modifier.weight(1f)
+        ) {
+            Icon(Icons.Rounded.Bolt, null, Modifier.size(14.dp))
+            Text(" Broadcast")
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
+    ) {
+        Button(
+            onClick = { viewModel.startKeepWarmService(context) },
+            modifier = Modifier.weight(1f),
+            colors = ButtonDefaults.buttonColors(containerColor = FlowColors.MalachiteDeep, contentColor = FlowColors.TextPrimary)
+        ) { Text("Start Engine") }
+        OutlinedButton(
+            onClick = { viewModel.stopKeepWarmService(context) },
+            modifier = Modifier.weight(1f)
+        ) { Text("Stop") }
+    }
+}
+
+@Composable
+private fun StorageSheetContent(
+    context: Context,
+    hasSharedVault: Boolean
+) {
+    Text("Model Storage Vault", style = MaterialTheme.typography.headlineSmall, color = FlowColors.TextPrimary)
+    Text(
+        text = if (hasSharedVault) {
+            "Models are stored in Internal storage > Models > Cohere and survive uninstalls and APK reinstalls automatically."
+        } else {
+            "Grant All Files Access so Cohere saves downloaded models to Internal storage > Models > Cohere instead of private app storage."
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = FlowColors.TextSecondary
+    )
+    if (!hasSharedVault && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        Button(
+            onClick = {
+                runCatching {
+                    context.startActivity(
+                        Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}"))
+                    )
+                }.onFailure {
+                    context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = FlowColors.SoapstoneGold, contentColor = FlowColors.OnAccent)
+        ) { Text("Grant Models > Cohere Access") }
+    }
+}
+
+@Composable
+private fun AccessibilityUnlockSheetContent(
+    context: Context,
+    a11yConnected: Boolean
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.LockOpen, null, tint = FlowColors.SoapstoneGold, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(GoldenSpace.sm))
+        Text(
+            text = if (a11yConnected) "Injector Connected" else "Unlock Sideload Accessibility",
+            style = MaterialTheme.typography.headlineSmall,
+            color = FlowColors.TextPrimary
+        )
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        StepPill(Modifier.weight(1f), "1", "App Info")
+        StepPill(Modifier.weight(1.25f), "2", "⋮ Allow restricted")
+        StepPill(Modifier.weight(1f), "3", "Enable")
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
+    ) {
+        Button(
+            onClick = {
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                )
+            },
+            modifier = Modifier.weight(1f),
+            colors = ButtonDefaults.buttonColors(containerColor = FlowColors.SoapstoneGold, contentColor = FlowColors.OnAccent)
+        ) { Text("1. App Info") }
+        OutlinedButton(
+            onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+            modifier = Modifier.weight(1f)
+        ) { Text("2. Accessibility") }
+    }
+}
+
+@Composable
+private fun SegmentedPillSelector(
+    label: String,
+    options: List<Pair<Int, String>>,
+    selected: Int,
+    onSelect: (Int) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(text = label, style = MaterialTheme.typography.labelSmall, color = FlowColors.TextSecondary)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(GoldenSpace.sm)
+        ) {
+            options.forEach { (value, text) ->
+                val chosen = selected == value
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(GoldenSpace.sm))
+                        .background(if (chosen) FlowColors.SoapstoneGold else FlowColors.SurfaceElevated)
+                        .clickable { onSelect(value) }
+                        .padding(vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
+                        color = if (chosen) FlowColors.OnAccent else FlowColors.TextPrimary
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    icon: ImageVector? = null,
+    onValueChange: (Float) -> Unit
+) {
+    Column {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = FlowColors.SoapstoneGold,
-                modifier = Modifier.size(20.dp)
-            )
-            Box(
-                modifier = Modifier
-                    .size(9.dp)
-                    .clip(CircleShape)
-                    .background(if (active) FlowColors.MalachiteReady else FlowColors.TerracottaPulse)
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (icon != null) {
+                    Icon(icon, null, tint = FlowColors.SoapstoneGold, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(label, style = MaterialTheme.typography.bodySmall, color = FlowColors.TextSecondary)
+            }
+            Text(valueText, style = MaterialTheme.typography.labelMedium, color = FlowColors.SunlitOchre)
         }
-        Spacer(Modifier.height(GoldenSpace.md))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            color = FlowColors.TextPrimary,
-            maxLines = 1
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = range,
+            colors = SliderDefaults.colors(
+                thumbColor = FlowColors.SoapstoneGold,
+                activeTrackColor = FlowColors.SoapstoneGold
+            )
         )
     }
 }

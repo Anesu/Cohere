@@ -147,6 +147,10 @@ class FlowViewModel : ViewModel() {
         app.coordinator.toggleDictation(commandMode)
     }
 
+    fun toggleDiscreetSession() {
+        app.coordinator.toggleDiscreetSession()
+    }
+
     fun cancelDictation() {
         app.coordinator.cancelDictation()
     }

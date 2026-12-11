@@ -174,7 +174,7 @@ fun ModelsScreen(viewModel: FlowViewModel) {
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = FlowColors.SoapstoneGold,
-                            contentColor = FlowColors.BgObsidian
+                            contentColor = FlowColors.OnAccent
                         )
                     ) { Text("Grant") }
                 } else if (canMigrate) {
@@ -368,7 +368,7 @@ fun ModelsScreen(viewModel: FlowViewModel) {
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (isSelectedActive) FlowColors.MalachiteDeep else FlowColors.SoapstoneGold,
-                                contentColor = if (isSelectedActive) FlowColors.TextPrimary else FlowColors.BgObsidian
+                                contentColor = if (isSelectedActive) FlowColors.TextPrimary else FlowColors.OnAccent
                             )
                         ) {
                             Text(if (isSelectedActive) "Active · Reload" else "Activate")
@@ -383,7 +383,7 @@ fun ModelsScreen(viewModel: FlowViewModel) {
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = FlowColors.SoapstoneGold,
-                                contentColor = FlowColors.BgObsidian
+                                contentColor = FlowColors.OnAccent
                             )
                         ) {
                             Icon(Icons.Rounded.Download, null, Modifier.size(18.dp))

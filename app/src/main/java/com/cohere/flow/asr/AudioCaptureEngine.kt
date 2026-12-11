@@ -48,7 +48,7 @@ class AudioCaptureEngine(
         const val SAMPLE_RATE = 16000
         private const val READ_CHUNK_SAMPLES = 512 // 32ms chunks for responsive 30 FPS waveform
         private const val WAVEFORM_BARS = 16
-        private const val MAX_RECORD_SECONDS = 600 // 10 minutes max continuous capture
+        private const val MAX_RECORD_SECONDS = 10_800 // Up to 3 hours continuous capture (sermons/lectures)
     }
 
     data class LiveAudioTelemetry(
@@ -81,7 +81,16 @@ class AudioCaptureEngine(
 
     private val sampleChunks = mutableListOf<ShortArray>()
     private var totalSamplesCaptured = 0
+    private var evictedSampleOffset = 0
     private var recordingStartMs = 0L
+
+    @Volatile
+    var lastStopTotalSamples: Int = 0
+        private set
+
+    @Volatile
+    var lastStopEvictedOffset: Int = 0
+        private set
 
     private val _telemetry = MutableStateFlow(LiveAudioTelemetry())
     val telemetry: StateFlow<LiveAudioTelemetry> = _telemetry.asStateFlow()
@@ -94,7 +103,8 @@ class AudioCaptureEngine(
         whisperMode: Boolean = false,
         vadAutoStopSec: Float = 0f, // 0 = disabled
         onAutoSilenceStop: (() -> Unit)? = null,
-        onVadPauseSegmentReady: ((pcmSlice: FloatArray, startSample: Int, endSample: Int) -> Unit)? = null
+        onVadPauseSegmentReady: ((pcmSlice: FloatArray, startSample: Int, endSample: Int) -> Unit)? = null,
+        evictCommittedChunks: Boolean = false
     ): Boolean {
         if (_isRecording.value) return true
 
@@ -140,7 +150,10 @@ class AudioCaptureEngine(
             sampleChunks.forEach { it.fill(0) }
             sampleChunks.clear()
             totalSamplesCaptured = 0
+            evictedSampleOffset = 0
         }
+        lastStopTotalSamples = 0
+        lastStopEvictedOffset = 0
 
         audioRecord = recorder
         recordingStartMs = System.currentTimeMillis()
@@ -210,7 +223,7 @@ class AudioCaptureEngine(
                     speechDetected = speechSeen
                 )
 
-                // Emit natural pause-bounded chunk for live incremental preview
+                // Emit natural pause-bounded chunk for live incremental preview (and evict RAM in 2h+ discreet mode)
                 if (onVadPauseSegmentReady != null) {
                     val pendingSamples = currentTotal - lastCommittedSample
                     val hitPause = speechInSegment &&
@@ -226,9 +239,16 @@ class AudioCaptureEngine(
                         lastCommittedSample = endIdx
                         speechInSegment = false
                         segmentSilenceStartMs = 0L
+                        if (evictCommittedChunks) {
+                            evictSamplesUpTo(endIdx)
+                        }
                         if (slice.isNotEmpty()) {
                             onVadPauseSegmentReady(slice, startIdx, endIdx)
                         }
+                    } else if (evictCommittedChunks && !speechInSegment && pendingSamples >= maxStreamChunkSamples) {
+                        // Also discard long stretches of silence (e.g. music/pauses during a 2h sermon) so RAM stays < 1 MB
+                        lastCommittedSample = currentTotal
+                        evictSamplesUpTo(currentTotal)
                     }
                 }
 
@@ -241,13 +261,29 @@ class AudioCaptureEngine(
         return true
     }
 
+    /** Zeroes and drops already-streamed PCM chunks from RAM to support 2–3 hour sessions in <1 MB RAM. */
+    private fun evictSamplesUpTo(targetSample: Int) {
+        synchronized(sampleChunks) {
+            while (sampleChunks.isNotEmpty()) {
+                val head = sampleChunks[0]
+                if (evictedSampleOffset + head.size <= targetSample) {
+                    head.fill(0)
+                    sampleChunks.removeAt(0)
+                    evictedSampleOffset += head.size
+                } else {
+                    break
+                }
+            }
+        }
+    }
+
     /** Extracts a float32 PCM slice `[startSample, endSample)` safely without disrupting live recording. */
     private fun snapshotSamplesRange(startSample: Int, endSample: Int, whisperMode: Boolean): FloatArray {
         val count = (endSample - startSample).coerceAtLeast(0)
         if (count == 0) return FloatArray(0)
         val out = FloatArray(count)
         synchronized(sampleChunks) {
-            var globalIdx = 0
+            var globalIdx = evictedSampleOffset
             var outIdx = 0
             for (chunk in sampleChunks) {
                 val chunkEnd = globalIdx + chunk.size
@@ -273,9 +309,9 @@ class AudioCaptureEngine(
     }
 
     /**
-     * Stops recording and returns normalized 16 kHz mono float32 PCM (`[-1f, 1f]`).
-     * When `whisperMode = true`, applies adaptive gain + tanh soft limiting so quiet whispers
-     * are brought up to optimal speech loudness without clipping.
+     * Stops recording and returns remaining normalized 16 kHz mono float32 PCM (`[-1f, 1f]`).
+     * In normal mode, returns `[0, totalSamplesCaptured)`.
+     * In long-form evicted mode, returns `[lastStopEvictedOffset, lastStopTotalSamples)` (just the short tail!).
      */
     fun stopRecording(whisperMode: Boolean = false): FloatArray {
         _isRecording.value = false
@@ -292,16 +328,22 @@ class AudioCaptureEngine(
 
         val out: FloatArray
         synchronized(sampleChunks) {
-            out = FloatArray(totalSamplesCaptured)
+            lastStopTotalSamples = totalSamplesCaptured
+            lastStopEvictedOffset = evictedSampleOffset
+            val retainedSamples = (totalSamplesCaptured - evictedSampleOffset).coerceAtLeast(0)
+            out = FloatArray(retainedSamples)
             var offset = 0
             for (chunk in sampleChunks) {
                 for (s in chunk) {
-                    out[offset++] = s / 32768f
+                    if (offset < retainedSamples) {
+                        out[offset++] = s / 32768f
+                    }
                 }
                 chunk.fill(0)
             }
             sampleChunks.clear()
             totalSamplesCaptured = 0
+            evictedSampleOffset = 0
         }
 
         if (whisperMode && out.isNotEmpty()) {
@@ -321,7 +363,10 @@ class AudioCaptureEngine(
             sampleChunks.forEach { it.fill(0) }
             sampleChunks.clear()
             totalSamplesCaptured = 0
+            evictedSampleOffset = 0
         }
+        lastStopTotalSamples = 0
+        lastStopEvictedOffset = 0
     }
 
     /**

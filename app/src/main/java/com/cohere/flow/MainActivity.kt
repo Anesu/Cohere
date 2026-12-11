@@ -96,10 +96,29 @@ class MainActivity : AppCompatActivity() {
         }
 
         setContent {
-            CohereFlowTheme {
-                val settings by viewModel.settings.collectAsState()
-                val isVaultLocked by viewModel.isVaultLocked.collectAsState()
-                val gateReady by vaultGateReady
+            val settings by viewModel.settings.collectAsState()
+            val isVaultLocked by viewModel.isVaultLocked.collectAsState()
+            val gateReady by vaultGateReady
+            val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+            val useDark = when (settings.themeMode) {
+                com.cohere.flow.ui.theme.AppThemeMode.DARK -> true
+                com.cohere.flow.ui.theme.AppThemeMode.LIGHT -> false
+                com.cohere.flow.ui.theme.AppThemeMode.SYSTEM -> systemDark
+            }
+
+            LaunchedEffect(useDark) {
+                val style = if (useDark) {
+                    androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    androidx.activity.SystemBarStyle.light(
+                        android.graphics.Color.TRANSPARENT,
+                        android.graphics.Color.TRANSPARENT
+                    )
+                }
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
+
+            CohereFlowTheme(themeMode = settings.themeMode) {
                 var selectedTab by rememberSaveable { mutableIntStateOf(0) }
                 var lockError by remember { mutableStateOf<String?>(null) }
 

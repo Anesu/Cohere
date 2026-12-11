@@ -124,12 +124,12 @@ fun FlowToolsScreen(viewModel: FlowViewModel) {
                         .padding(horizontal = GoldenSpace.md, vertical = GoldenSpace.xs),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Add, null, tint = FlowColors.BgObsidian, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.Add, null, tint = FlowColors.OnAccent, modifier = Modifier.size(16.dp))
                     Text(
                         text = " Add",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = FlowColors.BgObsidian
+                        color = FlowColors.OnAccent
                     )
                 }
             }
@@ -410,7 +410,7 @@ private fun SnippetsTab(viewModel: FlowViewModel, snippets: List<SnippetEntity>)
                         checked = snip.isEnabled,
                         onCheckedChange = { viewModel.toggleSnippet(snip) },
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = FlowColors.BgObsidian,
+                            checkedThumbColor = FlowColors.OnAccent,
                             checkedTrackColor = FlowColors.SoapstoneGold
                         )
                     )
@@ -552,7 +552,7 @@ private fun AddDictionaryDialog(onDismiss: () -> Unit, onAdd: (String, String) -
             Button(
                 onClick = { onAdd(spoken, target) },
                 enabled = spoken.isNotBlank() && target.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = FlowColors.SoapstoneGold, contentColor = FlowColors.BgObsidian)
+                colors = ButtonDefaults.buttonColors(containerColor = FlowColors.SoapstoneGold, contentColor = FlowColors.OnAccent)
             ) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
@@ -582,7 +582,7 @@ private fun AddSnippetDialog(onDismiss: () -> Unit, onAdd: (String, String) -> U
             Button(
                 onClick = { onAdd(trigger, expansion) },
                 enabled = trigger.isNotBlank() && expansion.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = FlowColors.SoapstoneGold, contentColor = FlowColors.BgObsidian)
+                colors = ButtonDefaults.buttonColors(containerColor = FlowColors.SoapstoneGold, contentColor = FlowColors.OnAccent)
             ) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
@@ -608,7 +608,7 @@ private fun AddAppStyleDialog(onDismiss: () -> Unit, onAdd: (String, String, Wri
                         Text(
                             text = st.id,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (chosen) FlowColors.BgObsidian else FlowColors.TextSecondary,
+                            color = if (chosen) FlowColors.OnAccent else FlowColors.TextSecondary,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(if (chosen) FlowColors.SoapstoneGold else FlowColors.SurfaceElevated)
@@ -623,7 +623,7 @@ private fun AddAppStyleDialog(onDismiss: () -> Unit, onAdd: (String, String, Wri
             Button(
                 onClick = { onAdd(pkg, label, style) },
                 enabled = pkg.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = FlowColors.SoapstoneGold, contentColor = FlowColors.BgObsidian)
+                colors = ButtonDefaults.buttonColors(containerColor = FlowColors.SoapstoneGold, contentColor = FlowColors.OnAccent)
             ) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
