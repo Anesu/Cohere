@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Cohere Flow</string>
+    <string name="trigger_alias_name">Flow Trigger</string>
+    <string name="share_audio_label">Transcribe with Cohere Flow</string>
+    <string name="accessibility_service_label">Cohere Flow Dictation Injector</string>
+    <string name="accessibility_service_description">Inserts Cohere Transcribe 2 dictation directly at your cursor in any app, detects active app style context, enables Command Mode on selected text, and powers hardware button triggers (Volume keys, S Pen, Side button).</string>
+    <string name="ime_service_label">Cohere Flow Voice Keyboard</string>
+    <string name="ime_subtype_label">Cohere Flow Voice (14 Languages)</string>
+    <string name="tile_label">Cohere Flow</string>
+    <string name="widget_label">Cohere Flow Quick Dictate</string>
+    <string name="widget_description">One-tap dictation, Command Mode, and floating bubble toggle powered by Cohere Transcribe 2.</string>
+    <string name="shortcut_dictate_short">Dictate</string>
+    <string name="shortcut_dictate_long">Toggle Voice Dictation</string>
+    <string name="shortcut_command_short">Command</string>
+    <string name="shortcut_command_long">Voice Command Mode</string>
+    <string name="shortcut_overlay_short">Overlay</string>
+    <string name="shortcut_overlay_long">Toggle Floating Bubble</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:recognitionService="com.cohere.flow.integration.FlowRecognitionService"
+    android:sessionService="com.cohere.flow.integration.FlowVoiceInteractionSessionService"
+    android:settingsActivity="com.cohere.flow.MainActivity"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="true" />

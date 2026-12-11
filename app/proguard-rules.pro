@@ -1,0 +1,3 @@
+-keep class ai.onnxruntime.** { *; }
+-keep class com.cohere.flow.** { *; }
+-dontwarn ai.onnxruntime.**

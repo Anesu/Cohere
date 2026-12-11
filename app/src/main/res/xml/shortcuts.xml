@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="toggle_dictation"
+        android:enabled="true"
+        android:icon="@drawable/ic_flow_mic"
+        android:shortcutShortLabel="@string/shortcut_dictate_short"
+        android:shortcutLongLabel="@string/shortcut_dictate_long">
+        <intent
+            android:action="com.cohere.flow.ACTION_TOGGLE_DICTATION"
+            android:targetPackage="com.cohere.flow"
+            android:targetClass="com.cohere.flow.integration.TriggerActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="command_mode"
+        android:enabled="true"
+        android:icon="@drawable/ic_flow_spark"
+        android:shortcutShortLabel="@string/shortcut_command_short"
+        android:shortcutLongLabel="@string/shortcut_command_long">
+        <intent
+            android:action="com.cohere.flow.ACTION_COMMAND_MODE"
+            android:targetPackage="com.cohere.flow"
+            android:targetClass="com.cohere.flow.integration.TriggerActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="toggle_overlay"
+        android:enabled="true"
+        android:icon="@drawable/ic_flow_bubble"
+        android:shortcutShortLabel="@string/shortcut_overlay_short"
+        android:shortcutLongLabel="@string/shortcut_overlay_long">
+        <intent
+            android:action="com.cohere.flow.ACTION_TOGGLE_OVERLAY"
+            android:targetPackage="com.cohere.flow"
+            android:targetClass="com.cohere.flow.integration.TriggerActivity" />
+    </shortcut>
+</shortcuts>

@@ -1,0 +1,391 @@
+package com.cohere.flow.asr
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaRecorder
+import android.net.Uri
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+import kotlin.math.tanh
+
+/**
+ * Low-latency 16 kHz mono audio capture engine for Cohere Transcribe 2.
+ *
+ * Features:
+ * - Real-time 16-bar visual waveform & RMS telemetry for Floating Overlay & Studio UI
+ * - Whisper Mode: adaptive soft-limited +18 dB AGC for quiet whispering in public/meetings
+ * - Optional VAD silence auto-stop (automatically stops after trailing silence once speech is heard)
+ * - Optional WAV persistence (16 kHz 16-bit PCM) for clickable word-timestamp replay on 1 TB storage
+ * - Built-in MediaExtractor/MediaCodec decoder for transcribing shared voice notes (m4a, mp3, ogg, opus, wav)
+ */
+class AudioCaptureEngine(
+    private val context: Context
+) {
+    companion object {
+        private const val TAG = "AudioCaptureEngine"
+        const val SAMPLE_RATE = 16000
+        private const val READ_CHUNK_SAMPLES = 512 // 32ms chunks for responsive 30 FPS waveform
+        private const val WAVEFORM_BARS = 16
+        private const val MAX_RECORD_SECONDS = 600 // 10 minutes max continuous capture
+    }
+
+    data class LiveAudioTelemetry(
+        val rms: Float = 0f,
+        val bars: List<Float> = List(WAVEFORM_BARS) { 0.08f },
+        val elapsedMs: Long = 0L,
+        val speechDetected: Boolean = false
+    )
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var recordJob: Job? = null
+    private var audioRecord: AudioRecord? = null
+
+    private val sampleChunks = mutableListOf<ShortArray>()
+    private var totalSamplesCaptured = 0
+    private var recordingStartMs = 0L
+
+    private val _telemetry = MutableStateFlow(LiveAudioTelemetry())
+    val telemetry: StateFlow<LiveAudioTelemetry> = _telemetry.asStateFlow()
+
+    private val _isRecording = MutableStateFlow(false)
+    val isRecording: StateFlow<Boolean> = _isRecording.asStateFlow()
+
+    @SuppressLint("MissingPermission")
+    fun startRecording(
+        whisperMode: Boolean = false,
+        vadAutoStopSec: Float = 0f, // 0 = disabled
+        onAutoSilenceStop: (() -> Unit)? = null
+    ): Boolean {
+        if (_isRecording.value) return true
+
+        val minBuf = AudioRecord.getMinBufferSize(
+            SAMPLE_RATE,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        ).coerceAtLeast(READ_CHUNK_SAMPLES * 4)
+
+        // VOICE_RECOGNITION gives clean low-latency AGC-free raw mic input on Samsung Galaxy S26 Ultra
+        val source = if (whisperMode) {
+            MediaRecorder.AudioSource.UNPROCESSED
+        } else {
+            MediaRecorder.AudioSource.VOICE_RECOGNITION
+        }
+
+        val recorder = try {
+            AudioRecord(
+                source,
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                minBuf * 2
+            ).takeIf { it.state == AudioRecord.STATE_INITIALIZED }
+                ?: AudioRecord(
+                    MediaRecorder.AudioSource.MIC,
+                    SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    minBuf * 2
+                )
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to initialize AudioRecord", t)
+            return false
+        }
+
+        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+            recorder.release()
+            return false
+        }
+
+        synchronized(sampleChunks) {
+            sampleChunks.clear()
+            totalSamplesCaptured = 0
+        }
+
+        audioRecord = recorder
+        recordingStartMs = System.currentTimeMillis()
+        _isRecording.value = true
+        _telemetry.value = LiveAudioTelemetry()
+
+        recorder.startRecording()
+
+        recordJob = scope.launch {
+            val buf = ShortArray(READ_CHUNK_SAMPLES)
+            var speechSeen = false
+            var lastVoiceMs = System.currentTimeMillis()
+            val vadThreshold = if (whisperMode) 0.008f else 0.022f
+            val barHistory = FloatArray(WAVEFORM_BARS) { 0.08f }
+
+            while (isActive && _isRecording.value) {
+                val read = recorder.read(buf, 0, buf.size)
+                if (read <= 0) continue
+
+                val copy = buf.copyOf(read)
+                var sumSq = 0.0
+                for (i in 0 until read) {
+                    val v = copy[i] / 32768.0
+                    sumSq += v * v
+                }
+                val rawRms = sqrt(sumSq / read).toFloat()
+                val boostedRms = if (whisperMode) min(1f, rawRms * 6.5f) else min(1f, rawRms * 3.8f)
+
+                synchronized(sampleChunks) {
+                    if (totalSamplesCaptured < SAMPLE_RATE * MAX_RECORD_SECONDS) {
+                        sampleChunks.add(copy)
+                        totalSamplesCaptured += read
+                    }
+                }
+
+                // Shift live waveform bars for fluid visualizer animation
+                for (b in 0 until WAVEFORM_BARS - 1) {
+                    barHistory[b] = barHistory[b + 1]
+                }
+                val visualLevel = (boostedRms * 1.45f).coerceIn(0.08f, 1.0f)
+                barHistory[WAVEFORM_BARS - 1] = visualLevel
+
+                val now = System.currentTimeMillis()
+                if (rawRms >= vadThreshold) {
+                    speechSeen = true
+                    lastVoiceMs = now
+                }
+
+                _telemetry.value = LiveAudioTelemetry(
+                    rms = boostedRms,
+                    bars = barHistory.toList(),
+                    elapsedMs = now - recordingStartMs,
+                    speechDetected = speechSeen
+                )
+
+                if (vadAutoStopSec > 0f && speechSeen && (now - lastVoiceMs) >= (vadAutoStopSec * 1000f).toLong()) {
+                    onAutoSilenceStop?.invoke()
+                    break
+                }
+            }
+        }
+        return true
+    }
+
+    /**
+     * Stops recording and returns normalized 16 kHz mono float32 PCM (`[-1f, 1f]`).
+     * When `whisperMode = true`, applies adaptive gain + tanh soft limiting so quiet whispers
+     * are brought up to optimal speech loudness without clipping.
+     */
+    fun stopRecording(whisperMode: Boolean = false): FloatArray {
+        _isRecording.value = false
+        recordJob?.cancel()
+        recordJob = null
+
+        try {
+            audioRecord?.stop()
+        } catch (_: Throwable) {}
+        try {
+            audioRecord?.release()
+        } catch (_: Throwable) {}
+        audioRecord = null
+
+        val out: FloatArray
+        synchronized(sampleChunks) {
+            out = FloatArray(totalSamplesCaptured)
+            var offset = 0
+            for (chunk in sampleChunks) {
+                for (s in chunk) {
+                    out[offset++] = s / 32768f
+                }
+            }
+            sampleChunks.clear()
+            totalSamplesCaptured = 0
+        }
+
+        if (whisperMode && out.isNotEmpty()) {
+            applyWhisperEnhancement(out)
+        }
+        return out
+    }
+
+    fun cancelRecording() {
+        _isRecording.value = false
+        recordJob?.cancel()
+        recordJob = null
+        try { audioRecord?.stop() } catch (_: Throwable) {}
+        try { audioRecord?.release() } catch (_: Throwable) {}
+        audioRecord = null
+        synchronized(sampleChunks) {
+            sampleChunks.clear()
+            totalSamplesCaptured = 0
+        }
+    }
+
+    /**
+     * Adaptive RMS gain + soft tanh limiter for Whisper Mode:
+     * lifts quiet speech (~0.01 RMS) to ~0.12 RMS while preventing harsh digital clipping.
+     */
+    private fun applyWhisperEnhancement(samples: FloatArray) {
+        var sumSq = 0.0
+        var peak = 0f
+        for (s in samples) {
+            sumSq += s.toDouble() * s.toDouble()
+            val a = abs(s)
+            if (a > peak) peak = a
+        }
+        val rms = sqrt(sumSq / samples.size).toFloat()
+        if (rms < 1e-5f) return
+
+        val targetRms = 0.12f
+        val gain = (targetRms / rms).coerceIn(1.5f, 12.0f)
+        for (i in samples.indices) {
+            val boosted = samples[i] * gain
+            samples[i] = tanh(boosted.toDouble()).toFloat()
+        }
+    }
+
+    /** Writes 16 kHz mono 16-bit WAV file for local history replay. */
+    fun saveWavFile(samples: FloatArray, file: File): File {
+        file.parentFile?.mkdirs()
+        val dataSize = samples.size * 2
+        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray())
+            putInt(36 + dataSize)
+            put("WAVE".toByteArray())
+            put("fmt ".toByteArray())
+            putInt(16) // PCM subchunk size
+            putShort(1) // PCM format
+            putShort(1) // Mono
+            putInt(SAMPLE_RATE)
+            putInt(SAMPLE_RATE * 2) // Byte rate
+            putShort(2) // Block align
+            putShort(16) // Bits per sample
+            put("data".toByteArray())
+            putInt(dataSize)
+        }
+        val pcmBytes = ByteBuffer.allocate(dataSize).order(ByteOrder.LITTLE_ENDIAN)
+        for (s in samples) {
+            val clamped = (s.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+            pcmBytes.putShort(clamped)
+        }
+        FileOutputStream(file).use { fos ->
+            fos.write(header.array())
+            fos.write(pcmBytes.array())
+        }
+        return file
+    }
+
+    /**
+     * Decodes any Android-supported audio URI (WAV, MP3, M4A, OGG, OPUS, FLAC, AAC)
+     * into 16 kHz mono float32 PCM for Cohere Transcribe 2.
+     */
+    fun decodeUriTo16kMono(uri: Uri): FloatArray {
+        val extractor = MediaExtractor()
+        extractor.setDataSource(context, uri, null)
+        var trackIndex = -1
+        var format: MediaFormat? = null
+        for (i in 0 until extractor.trackCount) {
+            val fmt = extractor.getTrackFormat(i)
+            val mime = fmt.getString(MediaFormat.KEY_MIME) ?: ""
+            if (mime.startsWith("audio/")) {
+                trackIndex = i
+                format = fmt
+                break
+            }
+        }
+        require(trackIndex >= 0 && format != null) { "No audio track found in file" }
+
+        extractor.selectTrack(trackIndex)
+        val mime = format.getString(MediaFormat.KEY_MIME)!!
+        val srcSampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        val srcChannels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+
+        val codec = MediaCodec.createDecoderByType(mime)
+        codec.configure(format, null, null, 0)
+        codec.start()
+
+        val rawPcmOut = ByteArrayOutputStream()
+        val info = MediaCodec.BufferInfo()
+        var sawInputEos = false
+        var sawOutputEos = false
+
+        try {
+            while (!sawOutputEos) {
+                if (!sawInputEos) {
+                    val inIdx = codec.dequeueInputBuffer(10_000)
+                    if (inIdx >= 0) {
+                        val inBuf = codec.getInputBuffer(inIdx)!!
+                        val sampleSize = extractor.readSampleData(inBuf, 0)
+                        if (sampleSize < 0) {
+                            codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            sawInputEos = true
+                        } else {
+                            codec.queueInputBuffer(inIdx, 0, sampleSize, extractor.sampleTime, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+                val outIdx = codec.dequeueOutputBuffer(info, 10_000)
+                if (outIdx >= 0) {
+                    val outBuf = codec.getOutputBuffer(outIdx)!!
+                    if (info.size > 0) {
+                        val bytes = ByteArray(info.size)
+                        outBuf.position(info.offset)
+                        outBuf.get(bytes)
+                        rawPcmOut.write(bytes)
+                    }
+                    codec.releaseOutputBuffer(outIdx, false)
+                    if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        sawOutputEos = true
+                    }
+                }
+            }
+        } finally {
+            runCatching { codec.stop() }
+            runCatching { codec.release() }
+            runCatching { extractor.release() }
+        }
+
+        // Convert 16-bit interleaved PCM to mono float32
+        val rawBytes = rawPcmOut.toByteArray()
+        val shortBuf = ByteBuffer.wrap(rawBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+        val totalFrames = shortBuf.remaining() / max(1, srcChannels)
+        val monoSrc = FloatArray(totalFrames)
+        for (f in 0 until totalFrames) {
+            var sum = 0f
+            for (ch in 0 until srcChannels) {
+                sum += shortBuf.get(f * srcChannels + ch) / 32768f
+            }
+            monoSrc[f] = sum / srcChannels
+        }
+
+        if (srcSampleRate == SAMPLE_RATE) return monoSrc
+        // Linear resample to 16 kHz
+        val dstLen = ((monoSrc.size.toLong() * SAMPLE_RATE) / srcSampleRate).toInt().coerceAtLeast(1)
+        val resampled = FloatArray(dstLen)
+        val ratio = srcSampleRate.toDouble() / SAMPLE_RATE.toDouble()
+        for (i in 0 until dstLen) {
+            val srcPos = i * ratio
+            val idx0 = srcPos.toInt().coerceIn(0, monoSrc.size - 1)
+            val idx1 = min(monoSrc.size - 1, idx0 + 1)
+            val frac = (srcPos - idx0).toFloat()
+            resampled[i] = monoSrc[idx0] * (1f - frac) + monoSrc[idx1] * frac
+        }
+        return resampled
+    }
+}

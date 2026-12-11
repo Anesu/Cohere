@@ -1,0 +1,252 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Core Audio & Network -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- Over-the-top Floating Overlay & Foreground Keep-Warm Engine -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Haptics, Residency & Boot Persistence -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="true" />
+
+    <application
+        android:name=".CohereFlowApp"
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:largeHeap="true"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.CohereFlow"
+        android:usesCleartextTraffic="true"
+        tools:targetApi="35">
+
+        <!-- Optional Qualcomm FastRPC library declaration for Snapdragon devices -->
+        <uses-native-library
+            android:name="libcdsprpc.so"
+            android:required="false" />
+
+        <!-- 1. Main Studio UI -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.CohereFlow">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Deep links for Samsung Modes & Routines, Good Lock, Tasker, Widgets -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="cohereflow" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- 2. Zero-UI Transparent Trigger Activity (Side Button Double-Press, RegiStar, S Pen, Routines) -->
+        <activity
+            android:name=".integration.TriggerActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:finishOnTaskLaunch="true"
+            android:launchMode="singleInstance"
+            android:noHistory="true"
+            android:taskAffinity="com.cohere.flow.trigger"
+            android:theme="@style/Theme.CohereFlow.Translucent">
+            <intent-filter>
+                <action android:name="com.cohere.flow.ACTION_TOGGLE_DICTATION" />
+                <action android:name="com.cohere.flow.ACTION_START_DICTATION" />
+                <action android:name="com.cohere.flow.ACTION_STOP_DICTATION" />
+                <action android:name="com.cohere.flow.ACTION_COMMAND_MODE" />
+                <action android:name="com.cohere.flow.ACTION_TOGGLE_OVERLAY" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- Dedicated Launcher Alias selectable in Samsung Settings -> Side button -> Double press -> Open app -->
+        <activity-alias
+            android:name=".SideButtonTrigger"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_trigger"
+            android:label="@string/trigger_alias_name"
+            android:targetActivity=".integration.TriggerActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 3. Digital Assistant / Side Button Hold / Headset Voice Command Activity -->
+        <activity
+            android:name=".integration.AssistTriggerActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:noHistory="true"
+            android:taskAffinity="com.cohere.flow.assist"
+            android:theme="@style/Theme.CohereFlow.Translucent">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VOICE_COMMAND" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.speech.action.WEB_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- 4. Share Sheet Receiver for Audio Files & Voice Notes -->
+        <activity
+            android:name=".integration.ShareAudioActivity"
+            android:exported="true"
+            android:label="@string/share_audio_label"
+            android:theme="@style/Theme.CohereFlow">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+        </activity>
+
+        <!-- 5. Keep-Warm Resident Engine + Floating Overlay Foreground Service -->
+        <service
+            android:name=".service.FlowEngineService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="microphone|dataSync" />
+
+        <!-- 6. System-Wide Accessibility Service (Direct Text Injection + Active App Context + Hardware Key Triggers) -->
+        <service
+            android:name=".integration.FlowAccessibilityService"
+            android:exported="true"
+            android:label="@string/accessibility_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
+        <!-- 7. Companion Cohere Flow Voice Keyboard IME -->
+        <service
+            android:name=".integration.FlowInputMethodService"
+            android:exported="true"
+            android:label="@string/ime_service_label"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/method" />
+        </service>
+
+        <!-- 8. Android Digital Assistant (Side Button Long-Press on S26 Ultra!) -->
+        <service
+            android:name=".integration.FlowVoiceInteractionService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/voice_interaction_service" />
+        </service>
+
+        <service
+            android:name=".integration.FlowVoiceInteractionSessionService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+
+        <service
+            android:name=".integration.FlowRecognitionService"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.speech"
+                android:resource="@xml/recognition_service" />
+        </service>
+
+        <!-- 9. Quick Settings Tile -->
+        <service
+            android:name=".integration.FlowTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_flow_mic"
+            android:label="@string/tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
+
+        <!-- 10. Broadcast Receiver (Samsung Modes & Routines, Tasker, ADB, Boot Auto-Start) -->
+        <receiver
+            android:name=".integration.FlowBroadcastReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="com.cohere.flow.BROADCAST_TOGGLE" />
+                <action android:name="com.cohere.flow.BROADCAST_START" />
+                <action android:name="com.cohere.flow.BROADCAST_STOP" />
+                <action android:name="com.cohere.flow.BROADCAST_COMMAND" />
+                <action android:name="com.cohere.flow.BROADCAST_SHOW_OVERLAY" />
+                <action android:name="com.cohere.flow.BROADCAST_HIDE_OVERLAY" />
+                <action android:name="com.cohere.flow.BROADCAST_SWITCH_MODEL" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 11. Home / Lock Screen Quick Dictate Widget -->
+        <receiver
+            android:name=".integration.FlowWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/flow_widget_info" />
+        </receiver>
+
+    </application>
+</manifest>
